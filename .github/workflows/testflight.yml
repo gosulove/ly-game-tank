@@ -1,0 +1,253 @@
+name: iOS TestFlight Build & Upload
+
+on:
+  push:
+    branches:
+      - main
+  workflow_dispatch:
+
+concurrency:
+  group: testflight-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build-and-upload-testflight:
+    name: Build Archive & Upload to TestFlight
+    runs-on: macos-15
+    timeout-minutes: 45
+
+    env:
+      SCHEME: LYGameTank
+      PROJECT_NAME: LYGameTank.xcodeproj
+      BUNDLE_ID: com.leongyutrading.lygametank
+      ARCHIVE_PATH: build/LYGameTank.xcarchive
+      EXPORT_PATH: build/export
+
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+
+      - name: Select Latest Stable Xcode
+        run: |
+          XCODE_APP=$(ls -d /Applications/Xcode*.app | sort -V | tail -n 1)
+          echo "Selecting Xcode: $XCODE_APP"
+          sudo xcode-select -s "$XCODE_APP/Contents/Developer"
+          xcodebuild -version
+
+      - name: Install XcodeGen
+        run: |
+          if ! command -v xcodegen >/dev/null 2>&1; then
+            brew install xcodegen
+          fi
+          xcodegen --version
+
+      - name: Verify or Generate Default 2.5D GameAssets
+        run: |
+          if [ ! -f "GameAssets/Vehicles/player_desert_tank@3x.png" ] || [ ! -f "GameAssets/Tiles/tile_brick_full@3x.png" ]; then
+            echo "Generating 2.5D military assets via Swift CoreGraphics script..."
+            xcrun --sdk macosx swift Scripts/GenerateAssets.swift GameAssets
+          else
+            echo "GameAssets PNG bundle verified."
+          fi
+
+      - name: Generate Xcode Project via XcodeGen
+        run: |
+          xcodegen generate --spec project.yml
+
+      - name: Prepare App Store Connect API Key & Signing Mode
+        id: signing
+        env:
+          APP_STORE_CONNECT_API_KEY_ID: ${{ secrets.APP_STORE_CONNECT_API_KEY_ID }}
+          APP_STORE_CONNECT_ISSUER_ID: ${{ secrets.APP_STORE_CONNECT_ISSUER_ID }}
+          APP_STORE_CONNECT_PRIVATE_KEY: ${{ secrets.APP_STORE_CONNECT_PRIVATE_KEY }}
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+          ASC_KEY_P8: ${{ secrets.ASC_KEY_P8 }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+          BUILD_CERTIFICATE_BASE64: ${{ secrets.BUILD_CERTIFICATE_BASE64 }}
+          P12_PASSWORD: ${{ secrets.P12_PASSWORD }}
+          PROVISIONING_PROFILE_BASE64: ${{ secrets.PROVISIONING_PROFILE_BASE64 }}
+          KEYCHAIN_PASSWORD: ${{ secrets.KEYCHAIN_PASSWORD }}
+        run: |
+          set -euo pipefail
+          mkdir -p "$HOME/.appstoreconnect/private_keys"
+          mkdir -p build
+
+          KEY_ID="${APP_STORE_CONNECT_API_KEY_ID:-${ASC_KEY_ID:-}}"
+          ISSUER_ID="${APP_STORE_CONNECT_ISSUER_ID:-${ASC_ISSUER_ID:-}}"
+          PRIVATE_KEY_RAW="${APP_STORE_CONNECT_PRIVATE_KEY:-${ASC_KEY_P8:-}}"
+
+          if [ -n "$KEY_ID" ] && [ -n "$ISSUER_ID" ] && [ -n "$PRIVATE_KEY_RAW" ]; then
+            KEY_FILE="$HOME/.appstoreconnect/private_keys/AuthKey_${KEY_ID}.p8"
+            if printf '%s' "$PRIVATE_KEY_RAW" | grep -q "BEGIN PRIVATE KEY"; then
+              printf '%s\n' "$PRIVATE_KEY_RAW" > "$KEY_FILE"
+            else
+              printf '%s' "$PRIVATE_KEY_RAW" | tr -d '\n\r ' | base64 --decode > "$KEY_FILE"
+            fi
+            chmod 600 "$KEY_FILE"
+            echo "has_asc_key=true" >> "$GITHUB_OUTPUT"
+            echo "asc_key_id=$KEY_ID" >> "$GITHUB_OUTPUT"
+            echo "asc_issuer_id=$ISSUER_ID" >> "$GITHUB_OUTPUT"
+            echo "asc_key_path=$KEY_FILE" >> "$GITHUB_OUTPUT"
+          else
+            echo "has_asc_key=false" >> "$GITHUB_OUTPUT"
+          fi
+
+          # Mode A: Manual Signing using P12 Certificate + Provisioning Profile Secrets
+          if [ -n "${BUILD_CERTIFICATE_BASE64:-}" ] && [ -n "${PROVISIONING_PROFILE_BASE64:-}" ]; then
+            echo "Configuring Manual Signing (Certificate + Provisioning Profile)..."
+            KEYCHAIN_PATH="$RUNNER_TEMP/app-signing.keychain-db"
+            KC_PASS="${KEYCHAIN_PASSWORD:-$(openssl rand -hex 16)}"
+            CERT_PATH="$RUNNER_TEMP/build_certificate.p12"
+            PROFILE_PATH="$RUNNER_TEMP/profile.mobileprovision"
+
+            printf '%s' "$BUILD_CERTIFICATE_BASE64" | tr -d '\n\r ' | base64 --decode > "$CERT_PATH"
+            printf '%s' "$PROVISIONING_PROFILE_BASE64" | tr -d '\n\r ' | base64 --decode > "$PROFILE_PATH"
+
+            security create-keychain -p "$KC_PASS" "$KEYCHAIN_PATH"
+            security set-keychain-settings -lut 21600 "$KEYCHAIN_PATH"
+            security unlock-keychain -p "$KC_PASS" "$KEYCHAIN_PATH"
+            security import "$CERT_PATH" -P "${P12_PASSWORD:-}" -A -t cert -f pkcs12 -k "$KEYCHAIN_PATH"
+            security set-key-partition-list -S apple-tool:,apple: -k "$KC_PASS" "$KEYCHAIN_PATH"
+            security list-keychain -d user -s "$KEYCHAIN_PATH"
+
+            mkdir -p "$HOME/Library/MobileDevice/Provisioning Profiles"
+            PROFILE_PLIST="$RUNNER_TEMP/profile.plist"
+            security cms -D -i "$PROFILE_PATH" > "$PROFILE_PLIST"
+            PROFILE_UUID=$(/usr/libexec/PlistBuddy -c "Print :UUID" "$PROFILE_PLIST")
+            PROFILE_NAME=$(/usr/libexec/PlistBuddy -c "Print :Name" "$PROFILE_PLIST")
+            TEAM_ID=$(/usr/libexec/PlistBuddy -c "Print :TeamIdentifier:0" "$PROFILE_PLIST")
+
+            cp "$PROFILE_PATH" "$HOME/Library/MobileDevice/Provisioning Profiles/${PROFILE_UUID}.mobileprovision"
+
+            echo "signing_mode=manual" >> "$GITHUB_OUTPUT"
+            echo "team_id=$TEAM_ID" >> "$GITHUB_OUTPUT"
+            echo "profile_name=$PROFILE_NAME" >> "$GITHUB_OUTPUT"
+            echo "profile_uuid=$PROFILE_UUID" >> "$GITHUB_OUTPUT"
+          elif [ -n "${APPLE_TEAM_ID:-}" ] && [ -n "$KEY_ID" ] && [ -n "$ISSUER_ID" ] && [ -n "$PRIVATE_KEY_RAW" ]; then
+            echo "Configuring Automatic Cloud Signing via App Store Connect API Key..."
+            echo "signing_mode=automatic" >> "$GITHUB_OUTPUT"
+            echo "team_id=${APPLE_TEAM_ID}" >> "$GITHUB_OUTPUT"
+          else
+            echo "No distribution signing credentials found; running unsigned verification build."
+            echo "signing_mode=unsigned" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Build & Archive (Manual Signing)
+        if: steps.signing.outputs.signing_mode == 'manual'
+        run: |
+          set -euo pipefail
+          xcodebuild archive \
+            -project "$PROJECT_NAME" \
+            -scheme "$SCHEME" \
+            -configuration Release \
+            -destination "generic/platform=iOS" \
+            -archivePath "$ARCHIVE_PATH" \
+            CURRENT_PROJECT_VERSION="${GITHUB_RUN_NUMBER}" \
+            CODE_SIGN_STYLE=Manual \
+            DEVELOPMENT_TEAM="${{ steps.signing.outputs.team_id }}" \
+            PROVISIONING_PROFILE_SPECIFIER="${{ steps.signing.outputs.profile_name }}" \
+            CODE_SIGN_IDENTITY="Apple Distribution"
+
+          cat > build/ExportOptions.plist <<EOF
+          <?xml version="1.0" encoding="UTF-8"?>
+          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+          <plist version="1.0">
+          <dict>
+            <key>method</key>
+            <string>app-store-connect</string>
+            <key>signingStyle</key>
+            <string>manual</string>
+            <key>teamID</key>
+            <string>${{ steps.signing.outputs.team_id }}</string>
+            <key>uploadSymbols</key>
+            <true/>
+            <key>provisioningProfiles</key>
+            <dict>
+              <key>${BUNDLE_ID}</key>
+              <string>${{ steps.signing.outputs.profile_name }}</string>
+            </dict>
+          </dict>
+          </plist>
+          EOF
+
+          xcodebuild -exportArchive \
+            -archivePath "$ARCHIVE_PATH" \
+            -exportPath "$EXPORT_PATH" \
+            -exportOptionsPlist build/ExportOptions.plist
+
+      - name: Upload IPA to TestFlight (Manual Signing)
+        if: steps.signing.outputs.signing_mode == 'manual' && steps.signing.outputs.has_asc_key == 'true'
+        run: |
+          set -euo pipefail
+          IPA_FILE=$(find "$EXPORT_PATH" -name "*.ipa" | head -n 1)
+          echo "Uploading $IPA_FILE to TestFlight..."
+          xcrun altool --upload-app \
+            --type ios \
+            --file "$IPA_FILE" \
+            --apiKey "${{ steps.signing.outputs.asc_key_id }}" \
+            --apiIssuer "${{ steps.signing.outputs.asc_issuer_id }}"
+
+      - name: Build Archive & Upload to TestFlight (Automatic ASC API Signing)
+        if: steps.signing.outputs.signing_mode == 'automatic'
+        run: |
+          set -euo pipefail
+          xcodebuild archive \
+            -project "$PROJECT_NAME" \
+            -scheme "$SCHEME" \
+            -configuration Release \
+            -destination "generic/platform=iOS" \
+            -archivePath "$ARCHIVE_PATH" \
+            CURRENT_PROJECT_VERSION="${GITHUB_RUN_NUMBER}" \
+            CODE_SIGN_STYLE=Automatic \
+            DEVELOPMENT_TEAM="${{ steps.signing.outputs.team_id }}" \
+            -allowProvisioningUpdates \
+            -authenticationKeyPath "${{ steps.signing.outputs.asc_key_path }}" \
+            -authenticationKeyID "${{ steps.signing.outputs.asc_key_id }}" \
+            -authenticationKeyIssuerID "${{ steps.signing.outputs.asc_issuer_id }}"
+
+          cat > build/ExportOptions.plist <<EOF
+          <?xml version="1.0" encoding="UTF-8"?>
+          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+          <plist version="1.0">
+          <dict>
+            <key>method</key>
+            <string>app-store-connect</string>
+            <key>destination</key>
+            <string>upload</string>
+            <key>signingStyle</key>
+            <string>automatic</string>
+            <key>teamID</key>
+            <string>${{ steps.signing.outputs.team_id }}</string>
+            <key>uploadSymbols</key>
+            <true/>
+          </dict>
+          </plist>
+          EOF
+
+          xcodebuild -exportArchive \
+            -archivePath "$ARCHIVE_PATH" \
+            -exportPath "$EXPORT_PATH" \
+            -exportOptionsPlist build/ExportOptions.plist \
+            -allowProvisioningUpdates \
+            -authenticationKeyPath "${{ steps.signing.outputs.asc_key_path }}" \
+            -authenticationKeyID "${{ steps.signing.outputs.asc_key_id }}" \
+            -authenticationKeyIssuerID "${{ steps.signing.outputs.asc_issuer_id }}"
+
+      - name: Unsigned Release Build Verification (Fallback)
+        if: steps.signing.outputs.signing_mode == 'unsigned'
+        run: |
+          set -euo pipefail
+          xcodebuild build \
+            -project "$PROJECT_NAME" \
+            -scheme "$SCHEME" \
+            -configuration Release \
+            -destination "generic/platform=iOS" \
+            CODE_SIGNING_ALLOWED=NO
+
+      - name: Cleanup Sensitive Signing Artifacts
+        if: always()
+        run: |
+          rm -rf "$HOME/.appstoreconnect/private_keys"
+          security delete-keychain "$RUNNER_TEMP/app-signing.keychain-db" 2>/dev/null || true
+          rm -f "$RUNNER_TEMP/build_certificate.p12" "$RUNNER_TEMP/profile.mobileprovision" "$RUNNER_TEMP/profile.plist"

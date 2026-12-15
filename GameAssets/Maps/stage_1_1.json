@@ -1,0 +1,96 @@
+{
+  "stageId": "1-1",
+  "stageName": "STAGE 1-1",
+  "subtitle": "IRON FRONTIER",
+  "bossTriggerSeconds": 45.0,
+  "gridColumns": 13,
+  "gridRows": 15,
+  "playerSpawn": { "col": 4, "row": 14 },
+  "hqPosition": { "col": 6, "row": 14 },
+  "enemySpawns": [
+    { "col": 1, "row": 0 },
+    { "col": 6, "row": 0 },
+    { "col": 11, "row": 0 }
+  ],
+  "bossSpawn": { "col": 6, "row": 1 },
+  "playerConfig": {
+    "vehicleAsset": "player_desert_tank",
+    "vehicleName": "DESERT LIGHT ASSAULT",
+    "initialArmor": 100,
+    "maxArmorCap": 250,
+    "initialBombs": 2,
+    "maxBombs": 5,
+    "moveSpeedTilesPerSec": 3.55,
+    "fireCooldown": 0.22,
+    "bulletSpeedTilesPerSec": 10.5,
+    "bulletDamage": 22
+  },
+  "waveConfig": {
+    "spawnIntervalSeconds": 3.1,
+    "minSpawnIntervalSeconds": 2.1,
+    "maxConcurrentEnemies": 5,
+    "scoutRatio": 0.58,
+    "hpKitDropChance": 0.28,
+    "bombCrateDropChance": 0.16,
+    "hpKitHealAmount": 25,
+    "hpKitMaxBonus": 25,
+    "enemies": {
+      "scout": {
+        "asset": "enemy_scout",
+        "maxHealth": 40,
+        "moveSpeedTilesPerSec": 2.85,
+        "fireCooldown": 1.75,
+        "bulletSpeedTilesPerSec": 7.6,
+        "bulletDamage": 12,
+        "scoreValue": 150
+      },
+      "medium": {
+        "asset": "enemy_medium",
+        "maxHealth": 88,
+        "moveSpeedTilesPerSec": 1.95,
+        "fireCooldown": 2.1,
+        "bulletSpeedTilesPerSec": 7.2,
+        "bulletDamage": 20,
+        "scoreValue": 300
+      }
+    }
+  },
+  "bossConfig": {
+    "name": "IRON BEHEMOTH",
+    "asset": "boss_iron_behemoth",
+    "maxHealth": 900,
+    "moveSpeedTilesPerSec": 1.15,
+    "spreadCooldown": 2.4,
+    "heavyChargeDuration": 1.35,
+    "heavyCooldown": 5.5,
+    "spreadBulletDamage": 18,
+    "heavyBulletDamage": 36,
+    "scoreValue": 2500
+  },
+  "tileLegend": {
+    "0": "Tactical desert sand / tarmac road",
+    "1": "Destructible rust-red brick wall (2 damage stages)",
+    "2": "Indestructible anti-tank steel barrier",
+    "3": "Sandbag bunker cover (absorbs minor damage)",
+    "4": "Canal waterway (blocks tanks, shells fly over)",
+    "5": "Camouflage foliage net (semi-transparent cover)",
+    "9": "Allied Command HQ Eagle bunker"
+  },
+  "grid": [
+    [0, 0, 0, 0, 2, 0, 0, 0, 2, 0, 0, 0, 0],
+    [0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0],
+    [0, 1, 1, 0, 3, 0, 0, 0, 3, 0, 1, 1, 0],
+    [0, 0, 0, 0, 1, 1, 0, 1, 1, 0, 0, 0, 0],
+    [5, 5, 1, 0, 0, 0, 0, 0, 0, 0, 1, 5, 5],
+    [0, 0, 1, 2, 0, 3, 2, 3, 0, 2, 1, 0, 0],
+    [4, 4, 0, 0, 0, 0, 0, 0, 0, 0, 0, 4, 4],
+    [0, 0, 0, 1, 1, 5, 5, 5, 1, 1, 0, 0, 0],
+    [0, 3, 0, 1, 0, 0, 0, 0, 0, 1, 0, 3, 0],
+    [0, 1, 0, 0, 0, 2, 0, 2, 0, 0, 0, 1, 0],
+    [5, 1, 1, 0, 3, 0, 0, 0, 3, 0, 1, 1, 5],
+    [0, 0, 0, 0, 1, 0, 1, 0, 1, 0, 0, 0, 0],
+    [0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0],
+    [0, 0, 0, 0, 0, 1, 1, 1, 0, 0, 0, 0, 0],
+    [0, 0, 0, 0, 0, 1, 9, 1, 0, 0, 0, 0, 0]
+  ]
+}
