@@ -85,13 +85,16 @@ struct RoadNetworkConfig: Codable {
 }
 
 struct BridgeSpanConfig: Codable {
-    let x: Double
+    let offsetAlongCanal: Double
     let width: Double
 }
 
 struct CanalConfig: Codable {
-    let centerY: Double
-    let height: Double
+    let originX: Double
+    let originY: Double
+    let angleDeg: Double
+    let length: Double
+    let width: Double
     let bridges: [BridgeSpanConfig]
 }
 
@@ -175,6 +178,7 @@ struct StageMapData: Codable {
     let roads: RoadNetworkConfig
     let canal: CanalConfig
     let craters: [CraterPlacement]
+    let barrels: [WorldPoint]?
     let structures: [StructurePlacement]
     let playerConfig: PlayerStageConfig
     let waveConfig: WaveStageConfig

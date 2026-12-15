@@ -1,7 +1,7 @@
 import SwiftUI
 import UIKit
 
-// MARK: - 360° Multi-Touch Tactical Analog Joystick (with Outer 4-Way Cardinal Ticks)
+// MARK: - 360° Multi-Touch Tactical Analog Joystick (Riveted Olive-Steel Compass Housing)
 
 struct TacticalAnalogJoystickView: View {
     let diameter: CGFloat
@@ -10,89 +10,91 @@ struct TacticalAnalogJoystickView: View {
     @State private var normalizedVector: CGVector = .zero
 
     private var maxThumbOffset: CGFloat {
-        diameter * 0.31
+        diameter * 0.30
     }
 
     var body: some View {
         let isActive = hypot(normalizedVector.dx, normalizedVector.dy) > 0.08
 
         ZStack {
-            // Outer armored steel translucent housing
-            Circle()
-                .fill(
-                    RadialGradient(
-                        colors: [TacticalPalette.armorSteel.opacity(0.76), TacticalPalette.steelDeep.opacity(0.88)],
-                        center: .center,
-                        startRadius: 8,
-                        endRadius: diameter * 0.55
-                    )
-                )
-                .overlay(
-                    Circle()
-                        .strokeBorder(
-                            isActive ? TacticalPalette.alertOrange.opacity(0.9) : TacticalPalette.steelBorder.opacity(0.85),
-                            lineWidth: 2.2
+            // Outer riveted tactical olive-green & steel armor housing
+            RivetedArmorBackground(cornerRadius: 22, accentTopBand: false)
+
+            // Recessed dark steel concave compass dish + puck
+            ZStack {
+                Circle()
+                    .fill(
+                        RadialGradient(
+                            colors: [Color(white: 0.08), TacticalPalette.armorSteel, TacticalPalette.steelDeep],
+                            center: .center,
+                            startRadius: 6,
+                            endRadius: diameter * 0.50
                         )
-                )
-                .shadow(color: .black.opacity(0.55), radius: 10, x: 0, y: 4)
-
-            // Inner degree guide rings
-            Circle()
-                .strokeBorder(TacticalPalette.desertSand.opacity(0.24), lineWidth: 1.0)
-                .padding(diameter * 0.16)
-
-            Circle()
-                .strokeBorder(TacticalPalette.desertSand.opacity(0.16), style: StrokeStyle(lineWidth: 1, dash: [4, 4]))
-                .padding(diameter * 0.30)
-
-            // Outer 4-way cardinal compass ticks (N / S / W / E visual reference)
-            cardinalTick(icon: "chevron.up", dx: 0, dy: -diameter * 0.40, active: normalizedVector.dy > 0.35)
-            cardinalTick(icon: "chevron.down", dx: 0, dy: diameter * 0.40, active: normalizedVector.dy < -0.35)
-            cardinalTick(icon: "chevron.left", dx: -diameter * 0.40, dy: 0, active: normalizedVector.dx < -0.35)
-            cardinalTick(icon: "chevron.right", dx: diameter * 0.40, dy: 0, active: normalizedVector.dx > 0.35)
-
-            // 3D Machined Analog Thumb Puck (UIKit Y is inverted relative to SpriteKit +Y)
-            Circle()
-                .fill(
-                    RadialGradient(
-                        colors: isActive
-                            ? [TacticalPalette.alertOrange, TacticalPalette.rustBrick]
-                            : [Color(red: 82 / 255, green: 92 / 255, blue: 98 / 255), TacticalPalette.armorSteel],
-                        center: .topLeading,
-                        startRadius: 4,
-                        endRadius: diameter * 0.24
                     )
-                )
-                .frame(width: diameter * 0.40, height: diameter * 0.40)
-                .overlay(
-                    Circle()
-                        .strokeBorder(isActive ? TacticalPalette.hudCream : TacticalPalette.desertSand.opacity(0.75), lineWidth: 2)
-                )
-                .overlay(
-                    Circle()
-                        .strokeBorder(Color.black.opacity(0.35), lineWidth: 3)
-                        .padding(6)
-                )
-                .shadow(color: .black.opacity(0.65), radius: 6, x: 0, y: 4)
-                .offset(
-                    x: normalizedVector.dx * maxThumbOffset,
-                    y: -normalizedVector.dy * maxThumbOffset
-                )
+                    .overlay(
+                        Circle()
+                            .strokeBorder(
+                                isActive ? TacticalPalette.alertOrange : TacticalPalette.desertSand.opacity(0.65),
+                                lineWidth: 2.2
+                            )
+                    )
+                    .shadow(color: .black.opacity(0.70), radius: 5, x: 0, y: 3)
 
-            // Native UIKit multi-touch analog tracker
-            AnalogStickTouchCatcher(maxRadius: maxThumbOffset) { vec in
-                normalizedVector = vec
-                onVectorChange(vec)
+                Circle()
+                    .strokeBorder(TacticalPalette.desertSand.opacity(0.24), lineWidth: 1.0)
+                    .padding(diameter * 0.16)
+
+                Circle()
+                    .strokeBorder(TacticalPalette.desertSand.opacity(0.18), style: StrokeStyle(lineWidth: 1, dash: [4, 4]))
+                    .padding(diameter * 0.30)
+
+                cardinalTick(icon: "chevron.up", dx: 0, dy: -diameter * 0.39, active: normalizedVector.dy > 0.32)
+                cardinalTick(icon: "chevron.down", dx: 0, dy: diameter * 0.39, active: normalizedVector.dy < -0.32)
+                cardinalTick(icon: "chevron.left", dx: -diameter * 0.39, dy: 0, active: normalizedVector.dx < -0.32)
+                cardinalTick(icon: "chevron.right", dx: diameter * 0.39, dy: 0, active: normalizedVector.dx > 0.32)
+
+                Circle()
+                    .fill(
+                        RadialGradient(
+                            colors: isActive
+                                ? [Color(red: 1.0, green: 0.54, blue: 0.12), TacticalPalette.alertOrange, TacticalPalette.rustBrick]
+                                : [Color(red: 108 / 255, green: 118 / 255, blue: 124 / 255), TacticalPalette.armorSteel, TacticalPalette.steelDeep],
+                            center: .topLeading,
+                            startRadius: 3,
+                            endRadius: diameter * 0.24
+                        )
+                    )
+                    .frame(width: diameter * 0.40, height: diameter * 0.40)
+                    .overlay(
+                        Circle()
+                            .strokeBorder(isActive ? TacticalPalette.hudCream : TacticalPalette.desertSand.opacity(0.82), lineWidth: 2.2)
+                    )
+                    .overlay(
+                        Circle()
+                            .strokeBorder(Color.black.opacity(0.45), lineWidth: 3)
+                            .padding(6)
+                    )
+                    .shadow(color: .black.opacity(0.75), radius: 7, x: 0, y: 4)
+                    .offset(
+                        x: normalizedVector.dx * maxThumbOffset,
+                        y: -normalizedVector.dy * maxThumbOffset
+                    )
+
+                AnalogStickTouchCatcher(maxRadius: maxThumbOffset) { vec in
+                    normalizedVector = vec
+                    onVectorChange(vec)
+                }
             }
+            .frame(width: diameter, height: diameter)
         }
-        .frame(width: diameter, height: diameter)
+        .frame(width: diameter + 18, height: diameter + 18)
         .accessibilityLabel("360 Tactical Steering Joystick")
     }
 
     private func cardinalTick(icon: String, dx: CGFloat, dy: CGFloat, active: Bool) -> some View {
         Image(systemName: icon)
-            .font(.system(size: diameter * 0.10, weight: .black))
-            .foregroundColor(active ? TacticalPalette.alertOrange : TacticalPalette.desertSand.opacity(0.65))
+            .font(.system(size: diameter * 0.105, weight: .black))
+            .foregroundColor(active ? TacticalPalette.alertOrange : TacticalPalette.desertSand.opacity(0.75))
             .offset(x: dx, y: dy)
     }
 }
@@ -159,7 +161,6 @@ private final class AnalogStickUIView: UIView {
     private func emitVector(for point: CGPoint) {
         let radius = max(12, maxRadius)
         let dx = point.x - bounds.midX
-        // Invert Y so upward drag produces positive SpriteKit +Y
         let dy = -(point.y - bounds.midY)
         let dist = hypot(dx, dy)
         if dist < 4.0 {
@@ -173,7 +174,7 @@ private final class AnalogStickUIView: UIView {
     }
 }
 
-// MARK: - Multi-Touch Tactile Hold / Trigger Button (FIRE & BOMB)
+// MARK: - High-Gloss 3D Tactile Military Trigger Button (FIRE & BOMB)
 
 struct TacticalActionButton: View {
     let title: String
@@ -191,32 +192,47 @@ struct TacticalActionButton: View {
 
     var body: some View {
         ZStack {
+            // Heavy armored collar base
             Circle()
-                .fill(TacticalPalette.steelDeep.opacity(0.88))
-                .overlay(Circle().strokeBorder(TacticalPalette.steelBorder.opacity(0.85), lineWidth: 2))
-                .shadow(color: .black.opacity(0.65), radius: 9, x: 0, y: 5)
+                .fill(TacticalPalette.steelDeep)
+                .overlay(Circle().strokeBorder(TacticalPalette.desertSand.opacity(0.65), lineWidth: 2))
+                .shadow(color: .black.opacity(0.75), radius: 8, x: 0, y: 5)
 
+            // 3D Glossy Tactile Cap
             Circle()
                 .fill(
                     LinearGradient(
                         colors: isEnabled
                             ? (isPressed ? [bottomColor, topColor] : [topColor, bottomColor])
-                            : [Color(white: 0.28).opacity(0.85), Color(white: 0.16).opacity(0.85)],
+                            : [Color(white: 0.28).opacity(0.88), Color(white: 0.16).opacity(0.88)],
                         startPoint: .top,
                         endPoint: .bottom
                     )
                 )
                 .padding(5)
                 .overlay(
+                    // Specular glossy highlight arc on top hemisphere
+                    Ellipse()
+                        .fill(
+                            LinearGradient(
+                                colors: [Color.white.opacity(isEnabled ? 0.42 : 0.10), Color.clear],
+                                startPoint: .top,
+                                endPoint: .bottom
+                            )
+                        )
+                        .frame(width: diameter * 0.62, height: diameter * 0.30)
+                        .offset(y: -diameter * 0.22)
+                )
+                .overlay(
                     Circle()
                         .strokeBorder(
-                            isEnabled ? borderColor.opacity(isPressed ? 1.0 : 0.88) : Color.gray.opacity(0.35),
+                            isEnabled ? borderColor.opacity(isPressed ? 1.0 : 0.92) : Color.gray.opacity(0.35),
                             lineWidth: 2.2
                         )
                         .padding(5)
                 )
                 .scaleEffect(isPressed ? 0.93 : 1.0)
-                .offset(y: isPressed ? 2 : 0)
+                .offset(y: isPressed ? 2.5 : 0)
 
             VStack(spacing: 2) {
                 Image(systemName: systemIcon)
@@ -227,11 +243,12 @@ struct TacticalActionButton: View {
                 if let subtitle {
                     Text(subtitle)
                         .font(.system(size: diameter * 0.13, weight: .bold, design: .monospaced))
-                        .foregroundColor(.white.opacity(0.92))
+                        .foregroundColor(.white.opacity(0.94))
                 }
             }
             .foregroundColor(isEnabled ? .white : .white.opacity(0.35))
-            .offset(y: isPressed ? 2 : 0)
+            .shadow(color: .black.opacity(0.55), radius: 2, x: 0, y: 1)
+            .offset(y: isPressed ? 2.5 : 0)
 
             HoldTouchCatcher(isEnabled: isEnabled) { down in
                 isPressed = down
@@ -292,7 +309,7 @@ private final class HoldTouchUIView: UIView {
     }
 }
 
-// MARK: - Complete Right Action Cluster (BOMB + FIRE)
+// MARK: - Riveted Gunnery Action Console Pod (BOMB + FIRE)
 
 struct TacticalActionCluster: View {
     let bombsCount: Int
@@ -301,38 +318,41 @@ struct TacticalActionCluster: View {
     let onBombTap: () -> Void
 
     var body: some View {
-        let fireSize: CGFloat = isRegularLayout ? 106 : 90
-        let bombSize: CGFloat = isRegularLayout ? 78 : 66
+        let fireSize: CGFloat = isRegularLayout ? 104 : 88
+        let bombSize: CGFloat = isRegularLayout ? 76 : 64
 
-        HStack(alignment: .bottom, spacing: isRegularLayout ? 18 : 12) {
+        HStack(alignment: .bottom, spacing: isRegularLayout ? 16 : 12) {
             TacticalActionButton(
                 title: "BOMB",
                 subtitle: "x\(bombsCount)",
                 systemIcon: "flame.fill",
                 diameter: bombSize,
-                topColor: TacticalPalette.alertOrange,
-                bottomColor: Color(red: 158 / 255, green: 46 / 255, blue: 0 / 255),
-                borderColor: Color(red: 1.0, green: 0.74, blue: 0.28),
+                topColor: Color(red: 1.0, green: 0.48, blue: 0.06),
+                bottomColor: Color(red: 162 / 255, green: 46 / 255, blue: 0 / 255),
+                borderColor: Color(red: 1.0, green: 0.78, blue: 0.30),
                 isEnabled: bombsCount > 0,
                 isHoldMode: false,
                 onPressChanged: { triggered in
                     if triggered { onBombTap() }
                 }
             )
-            .offset(y: -10)
+            .offset(y: -4)
 
             TacticalActionButton(
                 title: "FIRE",
                 subtitle: "30MM",
                 systemIcon: "scope",
                 diameter: fireSize,
-                topColor: TacticalPalette.fireRed,
-                bottomColor: Color(red: 122 / 255, green: 18 / 255, blue: 14 / 255),
-                borderColor: Color(red: 1.0, green: 0.56, blue: 0.45),
+                topColor: Color(red: 232 / 255, green: 42 / 255, blue: 32 / 255),
+                bottomColor: Color(red: 128 / 255, green: 16 / 255, blue: 12 / 255),
+                borderColor: Color(red: 1.0, green: 0.62, blue: 0.50),
                 isEnabled: true,
                 isHoldMode: true,
                 onPressChanged: onFireChanged
             )
         }
+        .padding(.horizontal, isRegularLayout ? 16 : 12)
+        .padding(.vertical, isRegularLayout ? 14 : 11)
+        .background(RivetedArmorBackground(cornerRadius: 22, accentTopBand: false))
     }
 }

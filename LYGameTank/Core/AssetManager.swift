@@ -41,8 +41,8 @@ final class AssetManager {
     }
 
     func explosionTextures() -> [SKTexture] {
-        (0..<4).map { idx in
-            tileTexture(named: "fx_explosion_\(idx)", fallbackSize: CGSize(width: 84, height: 84))
+        (0..<6).map { idx in
+            tileTexture(named: "fx_explosion_\(idx)", fallbackSize: CGSize(width: 112, height: 112))
         }
     }
 

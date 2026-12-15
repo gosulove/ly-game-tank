@@ -51,13 +51,13 @@ private struct GameStageShellView: View {
 
                 Spacer()
 
-                // Bottom Ergonomic Military Control Deck (Floating over full-screen battlefield)
-                HStack(alignment: .bottom) {
-                    TacticalAnalogJoystickView(diameter: isRegularLayout ? 172 : 146) { vector in
+                // Bottom Ergonomic Riveted Military Control Pods (Floating over full-screen battlefield)
+                HStack(alignment: .bottom, spacing: 8) {
+                    TacticalAnalogJoystickView(diameter: isRegularLayout ? 162 : 128) { vector in
                         controller.setJoystickVector(vector)
                     }
 
-                    Spacer()
+                    Spacer(minLength: 8)
 
                     TacticalActionCluster(
                         bombsCount: hudState.bombs,
@@ -66,8 +66,8 @@ private struct GameStageShellView: View {
                         onBombTap: { controller.triggerBomb() }
                     )
                 }
-                .padding(.horizontal, isRegularLayout ? 28 : 16)
-                .padding(.bottom, isRegularLayout ? 18 : 10)
+                .padding(.horizontal, isRegularLayout ? 24 : 10)
+                .padding(.bottom, isRegularLayout ? 16 : 8)
             }
             .animation(.easeInOut(duration: 0.2), value: hudState.isBossWarningActive)
 

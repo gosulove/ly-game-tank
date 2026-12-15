@@ -1,6 +1,6 @@
 import SpriteKit
 
-// MARK: - 16-Direction 2.5D Isometric Tank Node (Player Dual-Layer Hull+Turret & Enemy Tanks)
+// MARK: - 1.6x Enlarged 16-Direction 2.5D Isometric Tank Node (Hull + Independent Turret)
 
 final class IsoTankNode: SKNode {
     let isPlayer: Bool
@@ -17,11 +17,10 @@ final class IsoTankNode: SKNode {
     private let hullTextures: [SKTexture]
     private let turretTextures: [SKTexture]?
 
-    /// Standard math angles in radians (0 = East, +pi/2 = North, -pi/2 = South).
-    var hullAngle: CGFloat = .pi / 2 {
+    var hullAngle: CGFloat = .pi * 0.83 {
         didSet { updateHullFrame() }
     }
-    var turretAngle: CGFloat = .pi / 2 {
+    var turretAngle: CGFloat = .pi * 0.83 {
         didSet { updateTurretFrame() }
     }
 
@@ -29,7 +28,7 @@ final class IsoTankNode: SKNode {
     var maxHealth: Int
     var fireTimer: TimeInterval = 0
     var aiDecisionTimer: TimeInterval = 0
-    var aiMoveAngle: CGFloat = -.pi / 2
+    var aiMoveAngle: CGFloat = -.pi / 6
     var useLeftBarrel: Bool = true
     var invulnerableTimer: TimeInterval = 0
     var treadDistanceAccum: CGFloat = 0
@@ -38,7 +37,7 @@ final class IsoTankNode: SKNode {
     private var lastTurretIndex: Int = -1
     private var healthBarBG: SKShapeNode?
     private var healthBarFill: SKShapeNode?
-    private let barWidth: CGFloat = 44
+    private let barWidth: CGFloat = 58
 
     init(
         isPlayer: Bool,
@@ -87,15 +86,15 @@ final class IsoTankNode: SKNode {
             addChild(turret)
         }
 
-        // Continuous circular rigid body for ultra-smooth 360° edge-gliding collisions
-        let body = SKPhysicsBody(circleOfRadius: collisionRadius, center: CGPoint(x: 0, y: -6))
+        // Smooth continuous circular rigid body tuned for 1.6x vehicles gliding cleanly past obstacles
+        let body = SKPhysicsBody(circleOfRadius: collisionRadius, center: CGPoint(x: 0, y: -10))
         body.isDynamic = true
         body.affectedByGravity = false
         body.allowsRotation = false
         body.friction = 0
         body.restitution = 0
         body.linearDamping = 0
-        body.mass = isPlayer ? 2.5 : 2.0
+        body.mass = isPlayer ? 3.2 : 2.6
         body.categoryBitMask = isPlayer ? PhysicsCategory.player : PhysicsCategory.enemy
         body.collisionBitMask = PhysicsCategory.tankPhysicalObstacles | (isPlayer ? (PhysicsCategory.enemy | PhysicsCategory.boss) : (PhysicsCategory.player | PhysicsCategory.enemy | PhysicsCategory.boss))
         body.contactTestBitMask = isPlayer
@@ -115,18 +114,18 @@ final class IsoTankNode: SKNode {
     }
 
     private func setupHealthBar() {
-        let bg = SKShapeNode(rectOf: CGSize(width: barWidth, height: 5), cornerRadius: 2)
-        bg.fillColor = UIColor(white: 0.06, alpha: 0.85)
-        bg.strokeColor = UIColor(white: 0.45, alpha: 0.75)
-        bg.lineWidth = 0.8
-        bg.position = CGPoint(x: 0, y: visualSize.height * 0.44)
+        let bg = SKShapeNode(rectOf: CGSize(width: barWidth, height: 6.5), cornerRadius: 2.5)
+        bg.fillColor = UIColor(white: 0.06, alpha: 0.88)
+        bg.strokeColor = UIColor(white: 0.45, alpha: 0.80)
+        bg.lineWidth = 1.0
+        bg.position = CGPoint(x: 0, y: visualSize.height * 0.42)
         bg.zPosition = 20
         bg.isHidden = true
         addChild(bg)
         self.healthBarBG = bg
 
-        let fill = SKShapeNode(rectOf: CGSize(width: barWidth - 2, height: 3.2), cornerRadius: 1.5)
-        fill.fillColor = UIColor(red: 0.92, green: 0.28, blue: 0.08, alpha: 1.0)
+        let fill = SKShapeNode(rectOf: CGSize(width: barWidth - 2.5, height: 4.0), cornerRadius: 1.5)
+        fill.fillColor = UIColor(red: 0.94, green: 0.28, blue: 0.06, alpha: 1.0)
         fill.strokeColor = .clear
         bg.addChild(fill)
         self.healthBarFill = fill
@@ -149,7 +148,6 @@ final class IsoTankNode: SKNode {
         }
     }
 
-    /// Returns true if tank was destroyed.
     @discardableResult
     func takeDamage(_ amount: Int) -> Bool {
         if isPlayer && invulnerableTimer > 0 { return false }
@@ -159,11 +157,11 @@ final class IsoTankNode: SKNode {
             bg.isHidden = false
             let ratio = max(0, CGFloat(health) / CGFloat(max(1, maxHealth)))
             fill.xScale = max(0.01, ratio)
-            fill.position.x = -(barWidth - 2) * (1.0 - ratio) * 0.5
+            fill.position.x = -(barWidth - 2.5) * (1.0 - ratio) * 0.5
         }
 
         let flash = SKAction.sequence([
-            SKAction.colorize(with: UIColor(red: 1.0, green: 0.45, blue: 0.12, alpha: 1.0), colorBlendFactor: 0.75, duration: 0.04),
+            SKAction.colorize(with: UIColor(red: 1.0, green: 0.48, blue: 0.14, alpha: 1.0), colorBlendFactor: 0.72, duration: 0.04),
             SKAction.colorize(withColorBlendFactor: 0.0, duration: 0.09)
         ])
         hullSprite.run(flash, withKey: "hitFlash")
@@ -172,58 +170,58 @@ final class IsoTankNode: SKNode {
         return health <= 0
     }
 
-    /// Exact 2.5D foreshortened muzzle world tip matching the 16-direction isometric barrel geometry.
+    /// Exact 2.5D foreshortened dual-30mm barrel muzzle tip world position (scaled to 1.6x vehicle geometry).
     func nextMuzzleWorldPosition() -> CGPoint {
         let aim = isPlayer ? turretAngle : hullAngle
-        let forwardDist = visualSize.width * 0.36
+        let forwardDist = visualSize.width * 0.37
         let sideOffset: CGFloat
         if isPlayer {
-            sideOffset = (useLeftBarrel ? -1.0 : 1.0) * 5.0
+            sideOffset = (useLeftBarrel ? -1.0 : 1.0) * 8.0
             useLeftBarrel.toggle()
         } else {
             sideOffset = 0
         }
 
         let fwdX = cos(aim) * forwardDist
-        let fwdY = sin(aim) * forwardDist * 0.64
+        let fwdY = sin(aim) * forwardDist * 0.58
         let perpX = -sin(aim) * sideOffset
-        let perpY = cos(aim) * sideOffset * 0.64
-        let elevationLift: CGFloat = 11.0
+        let perpY = cos(aim) * sideOffset * 0.58
+        let elevationLift: CGFloat = 18.0
 
         return CGPoint(x: position.x + fwdX + perpX, y: position.y + fwdY + perpY + elevationLift)
     }
 
     func shellEjectionPosition() -> CGPoint {
         let aim = turretAngle
-        let rightX = sin(aim) * 10.0
-        let rightY = -cos(aim) * 6.5
-        return CGPoint(x: position.x + rightX, y: position.y + rightY + 14.0)
+        let rightX = sin(aim) * 16.0
+        let rightY = -cos(aim) * 10.0
+        return CGPoint(x: position.x + rightX, y: position.y + rightY + 22.0)
     }
 
     func playTurretRecoil() {
         let aim = isPlayer ? turretAngle : hullAngle
-        let kick = CGVector(dx: -cos(aim) * 3.2, dy: -sin(aim) * 2.2)
+        let kick = CGVector(dx: -cos(aim) * 5.0, dy: -sin(aim) * 3.2)
         let target = turretSprite ?? hullSprite
         target.removeAction(forKey: "recoil")
         target.position = .zero
         target.run(SKAction.sequence([
             SKAction.move(by: kick, duration: 0.03),
-            SKAction.move(to: .zero, duration: 0.06)
+            SKAction.move(to: .zero, duration: 0.065)
         ]), withKey: "recoil")
     }
 }
 
-// MARK: - 16-Direction 2.5D Isometric Boss Node (IRON BEHEMOTH)
+// MARK: - 1.6x Enlarged 16-Direction 2.5D Isometric Boss Node (IRON BEHEMOTH)
 
 final class IsoBossNode: SKNode {
     let config: BossStageConfig
-    let visualSize = CGSize(width: 176, height: 176)
+    let visualSize = CGSize(width: 264, height: 264)
 
     private let sprite: SKSpriteNode
     private let textures: [SKTexture]
     private var lastDirIndex: Int = -1
 
-    var headingAngle: CGFloat = -.pi / 2 {
+    var headingAngle: CGFloat = -.pi / 6 {
         didSet { updateFrame() }
     }
 
@@ -231,9 +229,9 @@ final class IsoBossNode: SKNode {
     let maxHealth: Int
 
     var isEntering: Bool = true
-    var patrolDirection: CGFloat = 1.0
-    var spreadTimer: TimeInterval = 1.6
-    var heavyTimer: TimeInterval = 4.2
+    var patrolPhase: CGFloat = 0
+    var spreadTimer: TimeInterval = 1.5
+    var heavyTimer: TimeInterval = 4.0
     var isChargingHeavy: Bool = false
     var heavyChargeElapsed: TimeInterval = 0
     var damageSmokeTimer: TimeInterval = 0
@@ -251,21 +249,21 @@ final class IsoBossNode: SKNode {
         self.health = config.maxHealth
         self.maxHealth = config.maxHealth
 
-        self.textures = AssetManager.shared.directionalVehicleTextures(prefix: config.asset, fallbackSize: CGSize(width: 172, height: 172))
-        self.sprite = SKSpriteNode(texture: textures[8], size: visualSize) // index 8 = South
+        self.textures = AssetManager.shared.directionalVehicleTextures(prefix: config.asset, fallbackSize: CGSize(width: 264, height: 264))
+        self.sprite = SKSpriteNode(texture: textures[6], size: visualSize)
         super.init()
 
         self.name = "boss_iron_behemoth"
         sprite.zPosition = 0
         addChild(sprite)
 
-        let body = SKPhysicsBody(circleOfRadius: 54, center: CGPoint(x: 0, y: -12))
+        let body = SKPhysicsBody(circleOfRadius: 74, center: CGPoint(x: 0, y: -18))
         body.isDynamic = true
         body.affectedByGravity = false
         body.allowsRotation = false
         body.friction = 0
         body.restitution = 0
-        body.mass = 40.0
+        body.mass = 60.0
         body.categoryBitMask = PhysicsCategory.boss
         body.collisionBitMask = PhysicsCategory.player | PhysicsCategory.enemy | PhysicsCategory.worldBorder
         body.contactTestBitMask = PhysicsCategory.playerBullet
@@ -297,41 +295,41 @@ final class IsoBossNode: SKNode {
     }
 
     var mainCannonMuzzleWorldPos: CGPoint {
-        let dx = cos(headingAngle) * 64.0
-        let dy = sin(headingAngle) * 44.0
-        return CGPoint(x: position.x + dx, y: position.y + dy + 16.0)
+        let dx = cos(headingAngle) * 96.0
+        let dy = sin(headingAngle) * 60.0
+        return CGPoint(x: position.x + dx, y: position.y + dy + 24.0)
     }
 
     var leftCannonMuzzleWorldPos: CGPoint {
-        let dx = cos(headingAngle) * 48.0 - sin(headingAngle) * 26.0
-        let dy = sin(headingAngle) * 32.0 + cos(headingAngle) * 16.0
-        return CGPoint(x: position.x + dx, y: position.y + dy + 14.0)
+        let dx = cos(headingAngle) * 72.0 - sin(headingAngle) * 38.0
+        let dy = sin(headingAngle) * 45.0 + cos(headingAngle) * 24.0
+        return CGPoint(x: position.x + dx, y: position.y + dy + 20.0)
     }
 
     var rightCannonMuzzleWorldPos: CGPoint {
-        let dx = cos(headingAngle) * 48.0 + sin(headingAngle) * 26.0
-        let dy = sin(headingAngle) * 32.0 - cos(headingAngle) * 16.0
-        return CGPoint(x: position.x + dx, y: position.y + dy + 14.0)
+        let dx = cos(headingAngle) * 72.0 + sin(headingAngle) * 38.0
+        let dy = sin(headingAngle) * 45.0 - cos(headingAngle) * 24.0
+        return CGPoint(x: position.x + dx, y: position.y + dy + 20.0)
     }
 
     func beginHeavyCharge(targetPoint: CGPoint, in fxLayer: SKNode) {
         isChargingHeavy = true
         heavyChargeElapsed = 0
 
-        let orb = SKShapeNode(circleOfRadius: 7)
-        orb.fillColor = UIColor(red: 1.0, green: 0.78, blue: 0.18, alpha: 0.96)
-        orb.strokeColor = UIColor(red: 0.92, green: 0.32, blue: 0.0, alpha: 1.0)
-        orb.lineWidth = 3
-        orb.glowWidth = 10
+        let orb = SKShapeNode(circleOfRadius: 9)
+        orb.fillColor = UIColor(red: 1.0, green: 0.80, blue: 0.20, alpha: 0.96)
+        orb.strokeColor = UIColor(red: 0.94, green: 0.34, blue: 0.0, alpha: 1.0)
+        orb.lineWidth = 3.5
+        orb.glowWidth = 12
         orb.zPosition = 3600
         orb.position = mainCannonMuzzleWorldPos
         fxLayer.addChild(orb)
-        orb.run(SKAction.scale(to: 2.5, duration: config.heavyChargeDuration))
+        orb.run(SKAction.scale(to: 2.6, duration: config.heavyChargeDuration))
         self.chargeOrb = orb
 
         let line = SKShapeNode()
-        line.strokeColor = UIColor(red: 1.0, green: 0.28, blue: 0.05, alpha: 0.58)
-        line.lineWidth = 2.8
+        line.strokeColor = UIColor(red: 1.0, green: 0.28, blue: 0.05, alpha: 0.62)
+        line.lineWidth = 3.2
         line.zPosition = 3550
         fxLayer.addChild(line)
         self.aimSightLine = line
@@ -346,7 +344,7 @@ final class IsoBossNode: SKNode {
         let dx = targetPoint.x - start.x
         let dy = targetPoint.y - start.y
         let len = max(1, hypot(dx, dy))
-        let end = CGPoint(x: start.x + (dx / len) * 760, y: start.y + (dy / len) * 760)
+        let end = CGPoint(x: start.x + (dx / len) * 900, y: start.y + (dy / len) * 900)
         path.move(to: start)
         path.addLine(to: end)
         line.path = path
@@ -362,7 +360,7 @@ final class IsoBossNode: SKNode {
     }
 }
 
-// MARK: - Projectile Node (Flies Over Water Canal)
+// MARK: - High-Visibility Tracer Projectile Node (Flies Over Water Canal)
 
 final class ProjectileNode: SKNode {
     let isPlayerOwned: Bool
@@ -383,18 +381,26 @@ final class ProjectileNode: SKNode {
         super.init()
 
         self.position = startPosition
-        self.zPosition = IsoAngleMath.dynamicZ(forY: startPosition.y, bias: 60)
+        self.zPosition = IsoAngleMath.dynamicZ(forY: startPosition.y, bias: 85)
         self.name = isPlayerOwned ? "player_bullet" : "enemy_bullet"
         self.zRotation = atan2(velocity.dy, velocity.dx) - .pi / 2
 
-        let radius: CGFloat = isHeavyShell ? 11.0 : (isPlayerOwned ? 4.4 : 4.8)
+        let radius: CGFloat = isHeavyShell ? 14.0 : (isPlayerOwned ? 5.6 : 6.0)
 
         if isHeavyShell {
+            // Blazing siege plasma/HE tracer tail
+            let tail = SKShapeNode(rectOf: CGSize(width: 14, height: 42), cornerRadius: 7)
+            tail.position = CGPoint(x: 0, y: -18)
+            tail.fillColor = UIColor(red: 0.96, green: 0.36, blue: 0.02, alpha: 0.65)
+            tail.strokeColor = .clear
+            tail.glowWidth = 6
+            addChild(tail)
+
             let outer = SKShapeNode(circleOfRadius: radius)
-            outer.fillColor = UIColor(red: 0.92, green: 0.32, blue: 0.0, alpha: 1.0)
-            outer.strokeColor = UIColor(red: 1.0, green: 0.86, blue: 0.25, alpha: 1.0)
-            outer.lineWidth = 2.8
-            outer.glowWidth = 8
+            outer.fillColor = UIColor(red: 0.94, green: 0.34, blue: 0.0, alpha: 1.0)
+            outer.strokeColor = UIColor(red: 1.0, green: 0.88, blue: 0.28, alpha: 1.0)
+            outer.lineWidth = 3.0
+            outer.glowWidth = 9
             addChild(outer)
 
             let core = SKShapeNode(circleOfRadius: radius * 0.48)
@@ -402,16 +408,26 @@ final class ProjectileNode: SKNode {
             core.strokeColor = .clear
             addChild(core)
         } else {
-            let tracer = SKShapeNode(rectOf: CGSize(width: radius * 1.1, height: radius * 3.4), cornerRadius: radius * 0.55)
-            tracer.fillColor = isPlayerOwned
-                ? UIColor(red: 1.0, green: 0.88, blue: 0.36, alpha: 1.0)
-                : UIColor(red: 1.0, green: 0.34, blue: 0.14, alpha: 1.0)
-            tracer.strokeColor = isPlayerOwned
-                ? UIColor(red: 0.95, green: 0.38, blue: 0.0, alpha: 1.0)
-                : UIColor(red: 1.0, green: 0.82, blue: 0.38, alpha: 1.0)
-            tracer.lineWidth = 1.2
-            tracer.glowWidth = 3.0
-            addChild(tracer)
+            // Glowing elongated AP tracer streak!
+            let tail = SKShapeNode(rectOf: CGSize(width: radius * 0.85, height: radius * 5.2), cornerRadius: radius * 0.4)
+            tail.position = CGPoint(x: 0, y: -radius * 2.1)
+            tail.fillColor = isPlayerOwned
+                ? UIColor(red: 1.0, green: 0.56, blue: 0.08, alpha: 0.55)
+                : UIColor(red: 0.96, green: 0.22, blue: 0.08, alpha: 0.52)
+            tail.strokeColor = .clear
+            tail.glowWidth = 3.0
+            addChild(tail)
+
+            let head = SKShapeNode(rectOf: CGSize(width: radius * 1.15, height: radius * 3.0), cornerRadius: radius * 0.55)
+            head.fillColor = isPlayerOwned
+                ? UIColor(red: 1.0, green: 0.95, blue: 0.62, alpha: 1.0)
+                : UIColor(red: 1.0, green: 0.38, blue: 0.14, alpha: 1.0)
+            head.strokeColor = isPlayerOwned
+                ? UIColor(red: 0.98, green: 0.46, blue: 0.04, alpha: 1.0)
+                : UIColor(red: 1.0, green: 0.84, blue: 0.38, alpha: 1.0)
+            head.lineWidth = 1.4
+            head.glowWidth = 4.0
+            addChild(head)
         }
 
         let body = SKPhysicsBody(circleOfRadius: radius)
@@ -424,7 +440,6 @@ final class ProjectileNode: SKNode {
         body.usesPreciseCollisionDetection = true
         body.categoryBitMask = isPlayerOwned ? PhysicsCategory.playerBullet : PhysicsCategory.enemyBullet
         body.collisionBitMask = PhysicsCategory.none
-        // Note: PhysicsCategory.water is deliberately excluded so shells fly cleanly over the canal!
         if isPlayerOwned {
             body.contactTestBitMask = PhysicsCategory.enemy | PhysicsCategory.boss | PhysicsCategory.brick | PhysicsCategory.steel | PhysicsCategory.sandbag | PhysicsCategory.hq | PhysicsCategory.worldBorder | PhysicsCategory.enemyBullet
         } else {
@@ -444,7 +459,7 @@ final class ProjectileNode: SKNode {
     }
 }
 
-// MARK: - Glowing 2.5D Isometric Supply Crate Pickup
+// MARK: - 1.5x Enlarged Glowing 2.5D Isometric Supply Crate Pickup
 
 final class PickupNode: SKSpriteNode {
     let pickupType: PickupType
@@ -452,7 +467,7 @@ final class PickupNode: SKSpriteNode {
 
     init(type: PickupType, position: CGPoint) {
         self.pickupType = type
-        let size = CGSize(width: 52, height: 52)
+        let size = CGSize(width: 80, height: 80)
         let texture = AssetManager.shared.vehicleTexture(named: type.assetName, fallbackSize: size)
         super.init(texture: texture, color: .clear, size: size)
 
@@ -460,17 +475,16 @@ final class PickupNode: SKSpriteNode {
         self.zPosition = IsoAngleMath.dynamicZ(forY: position.y)
         self.name = "pickup_crate"
 
-        // Foreshortened isometric ground glow halo
-        let halo = SKShapeNode(ellipseOf: CGSize(width: 54, height: 34))
-        halo.position = CGPoint(x: 0, y: -12)
+        let halo = SKShapeNode(ellipseOf: CGSize(width: 84, height: 52))
+        halo.position = CGPoint(x: 0, y: -18)
         halo.fillColor = (type == .hpKit)
-            ? UIColor(red: 0.22, green: 0.88, blue: 0.42, alpha: 0.24)
-            : UIColor(red: 0.96, green: 0.42, blue: 0.05, alpha: 0.26)
+            ? UIColor(red: 0.22, green: 0.90, blue: 0.44, alpha: 0.25)
+            : UIColor(red: 0.98, green: 0.44, blue: 0.05, alpha: 0.28)
         halo.strokeColor = (type == .hpKit)
-            ? UIColor(red: 0.30, green: 0.95, blue: 0.50, alpha: 0.85)
-            : UIColor(red: 1.0, green: 0.56, blue: 0.12, alpha: 0.90)
-        halo.lineWidth = 2.0
-        halo.glowWidth = 4
+            ? UIColor(red: 0.34, green: 0.98, blue: 0.54, alpha: 0.90)
+            : UIColor(red: 1.0, green: 0.58, blue: 0.14, alpha: 0.94)
+        halo.lineWidth = 2.5
+        halo.glowWidth = 5
         halo.zPosition = -1
         addChild(halo)
 
@@ -480,8 +494,8 @@ final class PickupNode: SKSpriteNode {
         ])))
 
         run(SKAction.repeatForever(SKAction.sequence([
-            SKAction.moveBy(x: 0, y: 4.5, duration: 0.55),
-            SKAction.moveBy(x: 0, y: -4.5, duration: 0.55)
+            SKAction.moveBy(x: 0, y: 6.0, duration: 0.55),
+            SKAction.moveBy(x: 0, y: -6.0, duration: 0.55)
         ])))
         run(SKAction.sequence([
             SKAction.wait(forDuration: 13.0),
@@ -492,7 +506,7 @@ final class PickupNode: SKSpriteNode {
             SKAction.removeFromParent()
         ]))
 
-        let body = SKPhysicsBody(circleOfRadius: 24)
+        let body = SKPhysicsBody(circleOfRadius: 34)
         body.isDynamic = false
         body.categoryBitMask = PhysicsCategory.pickup
         body.collisionBitMask = PhysicsCategory.none
