@@ -43,11 +43,11 @@ jobs:
 
       - name: Verify or Generate Default 2.5D GameAssets
         run: |
-          if [ ! -f "GameAssets/Vehicles/player_desert_tank@3x.png" ] || [ ! -f "GameAssets/Tiles/tile_brick_full@3x.png" ]; then
-            echo "Generating 2.5D military assets via Swift CoreGraphics script..."
+          if [ ! -f "GameAssets/Vehicles/player_desert_tank_hull_00@3x.png" ] || [ ! -f "GameAssets/Tiles/prop_brick_ruin_full@3x.png" ]; then
+            echo "Generating 2.5D isometric military assets via Swift CoreGraphics script..."
             xcrun --sdk macosx swift Scripts/GenerateAssets.swift GameAssets
           else
-            echo "GameAssets PNG bundle verified."
+            echo "2.5D Isometric GameAssets PNG bundle verified."
           fi
 
       - name: Generate Xcode Project via XcodeGen

@@ -17,7 +17,7 @@ struct BossWarningBannerView: View {
             }
             .foregroundColor(.white)
 
-            Text("\(bossName) BREACHING NORTH GATE")
+            Text("\(bossName) BREACHING CENTRAL BRIDGE")
                 .font(.system(size: 11, weight: .bold, design: .monospaced))
                 .foregroundColor(Color(red: 1.0, green: 0.86, blue: 0.45))
                 .tracking(1.2)

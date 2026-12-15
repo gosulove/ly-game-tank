@@ -2,9 +2,9 @@ import Foundation
 import SpriteKit
 import UIKit
 
-/// Unified hot-swappable asset loader for `GameAssets/Vehicles/` and `GameAssets/Tiles/`.
-/// Automatically picks @3x / @2x / @1x PNGs from the bundle (or Documents/GameAssets override),
-/// and provides a CoreGraphics procedural fallback so missing files never crash the game.
+/// Hot-swappable 2.5D Isometric Asset Loader for `GameAssets/Vehicles/` and `GameAssets/Tiles/`.
+/// Supports 16-direction multi-angle isometric sprites (e.g. `player_desert_tank_hull_00` .. `_15`),
+/// Retina @3x/@2x/@1x auto-selection, Documents/GameAssets override, and CoreGraphics runtime fallback.
 final class AssetManager {
     static let shared = AssetManager()
 
@@ -24,17 +24,25 @@ final class AssetManager {
         lock.unlock()
     }
 
-    func vehicleTexture(named name: String, fallbackSize: CGSize = CGSize(width: 64, height: 64)) -> SKTexture {
+    /// Loads a 16-direction 2.5D isometric vehicle texture set (`<prefix>_00` .. `<prefix>_15`).
+    func directionalVehicleTextures(prefix: String, fallbackSize: CGSize = CGSize(width: 92, height: 92)) -> [SKTexture] {
+        (0..<16).map { idx in
+            let name = String(format: "%@_%02d", prefix, idx)
+            return vehicleTexture(named: name, fallbackSize: fallbackSize)
+        }
+    }
+
+    func vehicleTexture(named name: String, fallbackSize: CGSize = CGSize(width: 92, height: 92)) -> SKTexture {
         loadTexture(named: name, folder: .vehicles, fallbackSize: fallbackSize)
     }
 
-    func tileTexture(named name: String, fallbackSize: CGSize = CGSize(width: 48, height: 48)) -> SKTexture {
+    func tileTexture(named name: String, fallbackSize: CGSize = CGSize(width: 96, height: 96)) -> SKTexture {
         loadTexture(named: name, folder: .tiles, fallbackSize: fallbackSize)
     }
 
     func explosionTextures() -> [SKTexture] {
         (0..<4).map { idx in
-            tileTexture(named: "fx_explosion_\(idx)", fallbackSize: CGSize(width: 64, height: 64))
+            tileTexture(named: "fx_explosion_\(idx)", fallbackSize: CGSize(width: 84, height: 84))
         }
     }
 
@@ -47,13 +55,13 @@ final class AssetManager {
         }
         lock.unlock()
 
-        let preferredSuffixes = scaleSuffixOrder()
+        let suffixes = scaleSuffixOrder()
         var loadedImage: UIImage?
 
-        // 1. Check Documents/GameAssets override (enables runtime drop-in skin testing)
+        // 1. Optional runtime hot-swap override inside Documents/GameAssets/
         if let docsURL = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first {
             let folderURL = docsURL.appendingPathComponent(folder.rawValue, isDirectory: true)
-            for (suffix, scale) in preferredSuffixes {
+            for (suffix, scale) in suffixes {
                 let candidate = folderURL.appendingPathComponent("\(name)\(suffix).png")
                 if let data = try? Data(contentsOf: candidate),
                    let img = UIImage(data: data, scale: scale) {
@@ -63,9 +71,9 @@ final class AssetManager {
             }
         }
 
-        // 2. Load from App Bundle GameAssets folder reference (zero-code hot-swap)
+        // 2. App Bundle GameAssets folder reference
         if loadedImage == nil {
-            for (suffix, scale) in preferredSuffixes {
+            for (suffix, scale) in suffixes {
                 if let url = Bundle.main.url(
                     forResource: "\(name)\(suffix)",
                     withExtension: "png",
@@ -79,7 +87,7 @@ final class AssetManager {
             }
         }
 
-        // 3. Fallback: Procedural CoreGraphics offscreen rendering (never crashes)
+        // 3. Runtime CoreGraphics fallback (never crashes even if PNGs are missing)
         let finalImage = loadedImage ?? renderProceduralFallback(named: name, size: fallbackSize)
         let texture = SKTexture(image: finalImage)
         texture.filteringMode = .linear
@@ -109,8 +117,6 @@ final class AssetManager {
         }
     }
 
-    // MARK: - Runtime Procedural Fallback Renderer
-
     private func renderProceduralFallback(named name: String, size: CGSize) -> UIImage {
         let format = UIGraphicsImageRendererFormat()
         format.scale = 2.0
@@ -121,132 +127,48 @@ final class AssetManager {
             let cg = context.cgContext
             let rect = CGRect(origin: .zero, size: size)
 
-            switch name {
-            case "player_desert_tank":
-                drawFallbackTank(cg, rect: rect, hull: UIColor(red: 0.61, green: 0.51, blue: 0.36, alpha: 1), accent: UIColor(red: 0.90, green: 0.32, blue: 0, alpha: 1), dualBarrel: true)
-            case "enemy_scout":
-                drawFallbackTank(cg, rect: rect, hull: UIColor(red: 0.24, green: 0.28, blue: 0.30, alpha: 1), accent: UIColor(red: 0.90, green: 0.32, blue: 0, alpha: 1), dualBarrel: false)
-            case "enemy_medium":
-                drawFallbackTank(cg, rect: rect, hull: UIColor(red: 0.24, green: 0.29, blue: 0.21, alpha: 1), accent: UIColor(red: 0.90, green: 0.32, blue: 0, alpha: 1), dualBarrel: false)
-            case "boss_iron_behemoth":
-                drawFallbackBoss(cg, rect: rect)
-            case "item_hp_kit":
-                drawFallbackCrate(cg, rect: rect, color: UIColor(red: 0.18, green: 0.65, blue: 0.32, alpha: 1), isCross: true)
-            case "item_bomb_crate":
-                drawFallbackCrate(cg, rect: rect, color: UIColor(red: 0.90, green: 0.32, blue: 0, alpha: 1), isCross: false)
-            case "tile_brick_full", "tile_brick_damaged", "tile_brick_critical":
-                drawFallbackBrick(cg, rect: rect, damaged: name != "tile_brick_full")
-            case "tile_steel":
-                drawFallbackSteel(cg, rect: rect)
-            case "tile_sandbag":
+            if name.hasPrefix("player_desert_tank") {
+                UIColor(red: 0.65, green: 0.55, blue: 0.38, alpha: 1).setFill()
+                UIBezierPath(roundedRect: rect.insetBy(dx: 16, dy: 20), cornerRadius: 8).fill()
+            } else if name.hasPrefix("enemy_scout") {
+                UIColor(red: 0.72, green: 0.16, blue: 0.14, alpha: 1).setFill()
+                UIBezierPath(roundedRect: rect.insetBy(dx: 18, dy: 22), cornerRadius: 8).fill()
+            } else if name.hasPrefix("enemy_medium") {
+                UIColor(red: 0.24, green: 0.30, blue: 0.21, alpha: 1).setFill()
+                UIBezierPath(roundedRect: rect.insetBy(dx: 14, dy: 18), cornerRadius: 8).fill()
+            } else if name.hasPrefix("boss_iron_behemoth") {
+                UIColor(red: 0.18, green: 0.22, blue: 0.25, alpha: 1).setFill()
+                UIBezierPath(roundedRect: rect.insetBy(dx: 16, dy: 20), cornerRadius: 12).fill()
+                UIColor(red: 0.90, green: 0.32, blue: 0, alpha: 1).setFill()
+                cg.fillEllipse(in: rect.insetBy(dx: size.width * 0.35, dy: size.height * 0.35))
+            } else if name == "item_hp_kit" {
+                UIColor(red: 0.18, green: 0.68, blue: 0.32, alpha: 1).setFill()
+                UIBezierPath(roundedRect: rect.insetBy(dx: 8, dy: 8), cornerRadius: 6).fill()
+            } else if name == "item_bomb_crate" {
+                UIColor(red: 0.90, green: 0.32, blue: 0, alpha: 1).setFill()
+                UIBezierPath(roundedRect: rect.insetBy(dx: 8, dy: 8), cornerRadius: 6).fill()
+            } else if name.hasPrefix("prop_brick_ruin") {
+                UIColor(red: 0.56, green: 0.30, blue: 0.19, alpha: 1).setFill()
+                UIBezierPath(roundedRect: rect.insetBy(dx: 12, dy: 12), cornerRadius: 6).fill()
+            } else if name == "prop_sandbag" {
                 UIColor(red: 0.61, green: 0.51, blue: 0.36, alpha: 1).setFill()
-                UIBezierPath(roundedRect: rect.insetBy(dx: 3, dy: 4), cornerRadius: 8).fill()
-            case "tile_water":
-                UIColor(red: 0.13, green: 0.32, blue: 0.43, alpha: 1).setFill()
+                UIBezierPath(roundedRect: rect.insetBy(dx: 10, dy: 16), cornerRadius: 8).fill()
+            } else if name == "prop_hedgehog" {
+                UIColor(red: 0.32, green: 0.36, blue: 0.40, alpha: 1).setFill()
+                cg.fill(rect.insetBy(dx: 14, dy: 14))
+            } else if name == "prop_bush" {
+                UIColor(red: 0.24, green: 0.36, blue: 0.20, alpha: 0.88).setFill()
+                cg.fillEllipse(in: rect.insetBy(dx: 8, dy: 12))
+            } else if name == "tile_ground" {
+                UIColor(red: 0.38, green: 0.34, blue: 0.27, alpha: 1).setFill()
                 cg.fill(rect)
-            case "tile_bush":
-                UIColor(red: 0.24, green: 0.35, blue: 0.20, alpha: 0.85).setFill()
-                cg.fillEllipse(in: rect.insetBy(dx: 3, dy: 3))
-            case "tile_hq_eagle", "tile_hq_destroyed":
-                drawFallbackHQ(cg, rect: rect, destroyed: name == "tile_hq_destroyed")
-            case "tile_ground":
-                UIColor(red: 0.30, green: 0.27, blue: 0.22, alpha: 1).setFill()
-                cg.fill(rect)
-            default:
-                // Explosion or generic radial spark
+            } else if name.hasPrefix("prop_hq") {
+                UIColor(red: 0.25, green: 0.28, blue: 0.30, alpha: 1).setFill()
+                UIBezierPath(roundedRect: rect.insetBy(dx: 14, dy: 16), cornerRadius: 8).fill()
+            } else {
                 UIColor(red: 0.95, green: 0.45, blue: 0.05, alpha: 0.9).setFill()
-                cg.fillEllipse(in: rect.insetBy(dx: 6, dy: 6))
-                UIColor(red: 1.0, green: 0.85, blue: 0.25, alpha: 0.95).setFill()
-                cg.fillEllipse(in: rect.insetBy(dx: 16, dy: 16))
+                cg.fillEllipse(in: rect.insetBy(dx: 8, dy: 8))
             }
-        }
-    }
-
-    private func drawFallbackTank(_ cg: CGContext, rect: CGRect, hull: UIColor, accent: UIColor, dualBarrel: Bool) {
-        let w = rect.width, h = rect.height
-        UIColor(red: 0.11, green: 0.13, blue: 0.15, alpha: 1).setFill()
-        UIBezierPath(roundedRect: CGRect(x: w * 0.12, y: h * 0.18, width: w * 0.18, height: h * 0.68), cornerRadius: 3).fill()
-        UIBezierPath(roundedRect: CGRect(x: w * 0.70, y: h * 0.18, width: w * 0.18, height: h * 0.68), cornerRadius: 3).fill()
-
-        hull.setFill()
-        UIBezierPath(roundedRect: CGRect(x: w * 0.24, y: h * 0.20, width: w * 0.52, height: h * 0.62), cornerRadius: 5).fill()
-
-        UIColor(red: 0.25, green: 0.29, blue: 0.32, alpha: 1).setFill()
-        if dualBarrel {
-            cg.fill(CGRect(x: w * 0.40, y: h * 0.05, width: w * 0.06, height: h * 0.42))
-            cg.fill(CGRect(x: w * 0.54, y: h * 0.05, width: w * 0.06, height: h * 0.42))
-        } else {
-            cg.fill(CGRect(x: w * 0.45, y: h * 0.05, width: w * 0.10, height: h * 0.42))
-        }
-
-        hull.withAlphaComponent(0.95).setFill()
-        UIBezierPath(roundedRect: CGRect(x: w * 0.32, y: h * 0.36, width: w * 0.36, height: h * 0.30), cornerRadius: 6).fill()
-        accent.setFill()
-        cg.fill(CGRect(x: w * 0.36, y: h * 0.26, width: w * 0.28, height: h * 0.05))
-    }
-
-    private func drawFallbackBoss(_ cg: CGContext, rect: CGRect) {
-        let w = rect.width, h = rect.height
-        UIColor(red: 0.14, green: 0.16, blue: 0.17, alpha: 1).setFill()
-        UIBezierPath(roundedRect: CGRect(x: w * 0.08, y: h * 0.14, width: w * 0.84, height: h * 0.74), cornerRadius: 8).fill()
-        UIColor(red: 0.90, green: 0.32, blue: 0, alpha: 1).setFill()
-        cg.fill(CGRect(x: w * 0.20, y: h * 0.20, width: w * 0.60, height: h * 0.05))
-        UIColor(red: 0.35, green: 0.40, blue: 0.44, alpha: 1).setFill()
-        cg.fill(CGRect(x: w * 0.44, y: h * 0.03, width: w * 0.12, height: h * 0.42))
-        cg.fill(CGRect(x: w * 0.24, y: h * 0.10, width: w * 0.06, height: h * 0.30))
-        cg.fill(CGRect(x: w * 0.70, y: h * 0.10, width: w * 0.06, height: h * 0.30))
-        UIColor(red: 1.0, green: 0.55, blue: 0.10, alpha: 1).setFill()
-        cg.fillEllipse(in: CGRect(x: w * 0.42, y: h * 0.44, width: w * 0.16, height: h * 0.16))
-    }
-
-    private func drawFallbackCrate(_ cg: CGContext, rect: CGRect, color: UIColor, isCross: Bool) {
-        color.setFill()
-        UIBezierPath(roundedRect: rect.insetBy(dx: 5, dy: 5), cornerRadius: 6).fill()
-        UIColor.white.setFill()
-        if isCross {
-            cg.fill(CGRect(x: rect.width * 0.42, y: rect.height * 0.24, width: rect.width * 0.16, height: rect.height * 0.52))
-            cg.fill(CGRect(x: rect.width * 0.24, y: rect.height * 0.42, width: rect.width * 0.52, height: rect.height * 0.16))
-        } else {
-            cg.fillEllipse(in: rect.insetBy(dx: rect.width * 0.28, dy: rect.height * 0.28))
-        }
-    }
-
-    private func drawFallbackBrick(_ cg: CGContext, rect: CGRect, damaged: Bool) {
-        UIColor(red: 0.55, green: 0.29, blue: 0.18, alpha: 1).setFill()
-        cg.fill(rect.insetBy(dx: 1, dy: 1))
-        if damaged {
-            UIColor.black.setStroke()
-            cg.setLineWidth(2)
-            cg.move(to: CGPoint(x: 6, y: 6))
-            cg.addLine(to: CGPoint(x: rect.width - 6, y: rect.height - 6))
-            cg.strokePath()
-        }
-    }
-
-    private func drawFallbackSteel(_ cg: CGContext, rect: CGRect) {
-        UIColor(red: 0.25, green: 0.29, blue: 0.32, alpha: 1).setFill()
-        cg.fill(rect.insetBy(dx: 2, dy: 2))
-        UIColor(red: 0.52, green: 0.58, blue: 0.62, alpha: 1).setStroke()
-        cg.setLineWidth(3)
-        cg.move(to: CGPoint(x: 6, y: 6))
-        cg.addLine(to: CGPoint(x: rect.width - 6, y: rect.height - 6))
-        cg.move(to: CGPoint(x: rect.width - 6, y: 6))
-        cg.addLine(to: CGPoint(x: 6, y: rect.height - 6))
-        cg.strokePath()
-    }
-
-    private func drawFallbackHQ(_ cg: CGContext, rect: CGRect, destroyed: Bool) {
-        UIColor(red: 0.14, green: 0.16, blue: 0.18, alpha: 1).setFill()
-        UIBezierPath(roundedRect: rect.insetBy(dx: 2, dy: 2), cornerRadius: 5).fill()
-        if destroyed {
-            UIColor(red: 0.90, green: 0.32, blue: 0, alpha: 1).setStroke()
-            cg.setLineWidth(3)
-            cg.move(to: CGPoint(x: 8, y: 8))
-            cg.addLine(to: CGPoint(x: rect.width - 8, y: rect.height - 8))
-            cg.strokePath()
-        } else {
-            UIColor(red: 0.92, green: 0.74, blue: 0.22, alpha: 1).setFill()
-            cg.fillEllipse(in: rect.insetBy(dx: 10, dy: 10))
         }
     }
 }

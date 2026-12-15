@@ -1,6 +1,6 @@
-# LYGameTank (`萌萌坦克`)
+# LYGameTank (`萌萌坦克`) — True 2.5D 45° Isometric Military Tank Combat
 
-A native universal iOS 16.0+ **2.5D Realistic Military Tactical Isometric** tank combat game built with **Swift + SpriteKit + SwiftUI/UIKit**, managed via **XcodeGen** and automated for **TestFlight** deployment via GitHub Actions.
+A native universal iOS 16.0+ **True 2.5D Realistic Military Tactical 45° Isometric** armored combat game built with **Swift + SpriteKit + SwiftUI/UIKit**, managed via **XcodeGen**, and automated for **TestFlight** distribution via GitHub Actions.
 
 ---
 
@@ -12,83 +12,62 @@ A native universal iOS 16.0+ **2.5D Realistic Military Tactical Isometric** tank
 | **Bundle Display Name** | `萌萌坦克` |
 | **Bundle Identifier** | `com.leongyutrading.lygametank` |
 | **SKU** | `lygametank2026` |
-| **Deployment Target** | iOS 16.0+ (Universal: iPhone 16+ Portrait & iPad Portrait/Landscape) |
+| **Deployment Target** | iOS 16.0+ Universal (Full-Screen Edge-to-Edge on iPhone 16+ & iPad) |
 | **In-Game UI Language** | Pure English |
-| **Default Player Vehicle** | Option 02 — Desert Light Assault Tank (Dual 30mm Rapid Autocannons) |
+| **Player Vehicle** | Option 02 — Desert Light Assault Tank (16-Direction Hull + Independent Dual-30mm Turret) |
 
 ---
 
-## Core Features (STAGE 1-1: IRON FRONTIER)
+## Architecture Highlights (STAGE 1-1: OPERATION CROSSING)
 
-- **Instant Play Launch**: Boots straight into active combat on `STAGE 1-1` with zero menu latency.
-- **Adaptive SafeArea Ergonomics**:
-  - **iPhone 16+**: Top tactical HUD + centered 2.5D battlefield + bottom tactile control deck (respects Dynamic Island and Home Indicator).
-  - **iPad (Portrait & Landscape)**: Proportionally scaled large battlefield viewport with ergonomic bottom-left D-Pad and bottom-right `FIRE`/`BOMB` clusters.
-- **Tactile Multi-Touch Controls**:
-  - **4-Way Circular D-Pad**: Native UIKit multi-touch drag-and-slide steering with built-in **Corner Sliding** collision smoothing so tanks never snag on brick corners.
-  - **`FIRE` Button**: Single tap or hold continuous rapid fire from alternating dual 30mm autocannons.
-  - **`BOMB` Tactical Button**: Clears all enemy shells on screen, destroys regular enemy units, heavily damages the Boss, and triggers shockwave VFX + intense screen shake (starts with 2, max 5).
-- **Phase 1 (0–45s)**: Continuous `enemy_scout` and `enemy_medium` waves, score accumulation, and supply crate drops (`HP Repair Kit` restores +25 armor AND raises max armor cap; `Bomb Crate` adds +1 tactical bomb).
-- **Phase 2 (45s Boss Fight — `IRON BEHEMOTH`)**: `WARNING: BOSS INCOMING` alert banner, armored north gate breach, dedicated Boss HP bar, 3-way fan spread autocannons, telegraphed charged main siege cannon, and progressive sparks/smoke hull damage VFX.
-- **Procedural Audio & Haptics**: Pure `AVAudioEngine` PCM synthesized military SFX (no external MP3s required) + `UIImpactFeedbackGenerator` haptics.
-- **Hidden Debug Mode**: Rapidly tap the top-left `STAGE 1-1` label **5 times** within 2 seconds to toggle SpriteKit `showsPhysics`, `showsFPS`, and `showsNodeCount`.
+- **Full-Screen 45° Isometric Engine + Smooth Camera Follow**: Edge-to-edge `SKView` (`scaleMode = .resizeFill`) fills 100% of the display with zero black letterboxing. An `SKCameraNode` tracks the player smoothly across a `1600×1320` urban combat zone with directional look-ahead and impact screen shake.
+- **360° Free Movement & Continuous Rigid-Body Physics**: Native UIKit multi-touch **360° Tactical Analog Joystick** (with outer 4-way cardinal compass ticks) paired with continuous circular rigid-body collision so tanks glide smoothly past ruined walls, sandbags, steel hedgehogs, and bridge guardrails without snagging.
+- **16-Direction 2.5D Stereo Vehicle Rendering & Dynamic Y-Sorted Z-Order**: True 3D-projected isometric hull and independent dual-30mm turret sprites (`00`..`15`), persistent fading tread marks, ejected brass shell casings, and real-time Y-sorted `zPosition` occlusion behind/in front of buildings, bushes, and Command HQ.
+- **Operation Crossing Battlefield**: Two-lane asphalt urban crossroads with zebra crosswalks, blast craters, shimmering water canal (impassable to tanks, shells fly over) spanned by 3 reinforced concrete bridges, collapsible red-brick ruins, sandbag emplacements, steel Czech hedgehogs, semi-transparent camouflage bushes, and the Allied Command HQ Bunker with rotating rooftop radar.
+- **45-Second Boss Battle (`IRON BEHEMOTH`)**: Countdown switches to `WARNING: BOSS INCOMING`, the multi-turret armored dreadnought crosses the central concrete bridge with fan-spread autocannons, telegraphed charged heavy siege blasts, and progressive sparks/smoke damage VFX.
+- **Hidden Debug Mode**: Tap `STAGE 1-1` in the top-left HUD **5 times** rapidly to toggle SpriteKit physics wireframes, FPS, and node count.
 
 ---
 
 ## Zero-Code Hot-Swap Resource Architecture (`GameAssets/`)
 
-`GameAssets/` is mounted directly into the App Bundle as a **Folder Reference** (`type: folder` in `project.yml`) and loaded through [`AssetManager`](LYGameTank/Core/AssetManager.swift) and [`MapLoader`](LYGameTank/Core/MapLoader.swift). You can replace any tank skin, tile texture, or map layout **without modifying a single line of Swift code**.
+`GameAssets/` is linked as an Xcode Folder Reference (`type: folder` in `project.yml`) and loaded via [`AssetManager`](LYGameTank/Core/AssetManager.swift) and [`MapLoader`](LYGameTank/Core/MapLoader.swift). Replace any PNG or edit `stage_1_1.json` with zero Swift changes.
 
-### 1. `GameAssets/Vehicles/` — Units & Supply Crates
+### 1. `GameAssets/Vehicles/` — 16-Direction 2.5D Isometric Units & Crates
 
-Replace any PNG file (supports `@1x`, `@2x`, `@3x`; `AssetManager` selects the best match for the device screen scale and falls back to runtime CoreGraphics drawing if any file is absent). All vehicles should face **UP (North)**.
+Direction suffixes `_00` through `_15` step clockwise in 22.5° increments starting from North (`_00` = North, `_04` = East, `_08` = South, `_12` = West). Supports `@1x`, `@2x`, `@3x`.
 
-| Asset Base Name | Base Logical Size | Description |
+| Asset Pattern | Base Size | Description |
 | :--- | :--- | :--- |
-| `player_desert_tank` | `64x64` (`@2x` 128, `@3x` 192) | Option 02 Desert Light Assault Tank (dual 30mm barrels) |
-| `enemy_scout` | `64x64` | Fast recon light tank |
-| `enemy_medium` | `64x64` | Medium armored battle tank |
-| `boss_iron_behemoth` | `128x128` (`@2x` 256, `@3x` 384) | Stage 1 Boss multi-turret armored dreadnought |
-| `item_hp_kit` | `48x48` | Green medical armor repair & max-HP upgrade crate |
-| `item_bomb_crate` | `48x48` | Alert-orange tactical bomb crate |
+| `player_desert_tank_hull_00`..`15` | `92×92` | Option 02 Desert Light Assault Tank 2.5D armored hull |
+| `player_desert_tank_turret_00`..`15` | `92×92` | Independent rotating dual-30mm autocannon turret |
+| `enemy_scout_00`..`15` | `84×84` | Red-and-black camo fast recon light tank |
+| `enemy_medium_00`..`15` | `94×94` | Heavy armored olive-steel medium tank |
+| `boss_iron_behemoth_00`..`15` | `172×172` | Stage 1 Boss multi-turret dreadnought |
+| `item_hp_kit` | `56×56` | Glowing 3D green medical armor repair & max-HP upgrade crate |
+| `item_bomb_crate` | `56×56` | Glowing 3D alert-orange tactical bomb crate |
 
-### 2. `GameAssets/Tiles/` — Terrain & Explosions
+### 2. `GameAssets/Tiles/` — 2.5D Isometric Urban Props & Explosions
 
-| Asset Base Name | Base Logical Size | Description |
+| Asset Base Name | Base Size | Description |
 | :--- | :--- | :--- |
-| `tile_ground` | `48x48` | Tactical desert sand / tarmac ground (`0`) |
-| `tile_brick_full` | `48x48` | Intact rust-red brick wall (`1`) |
-| `tile_brick_damaged` | `48x48` | Brick wall damage stage 1 |
-| `tile_brick_critical` | `48x48` | Brick wall damage stage 2 |
-| `tile_steel` | `48x48` | Indestructible anti-tank steel barrier (`2`) |
-| `tile_sandbag` | `48x48` | Sandbag cover bunker (`3`) |
-| `tile_water` | `48x48` | Canal waterway — blocks tanks, shells pass over (`4`) |
-| `tile_bush` | `48x48` | Camouflage net — turns semi-transparent when tanks drive through (`5`) |
-| `tile_hq_eagle` | `48x48` | Allied Command HQ Eagle bunker (`9`) |
-| `tile_hq_destroyed` | `48x48` | Destroyed Command HQ bunker |
-| `fx_explosion_0` .. `fx_explosion_3` | `64x64` | 4-frame 2.5D layered explosion animation |
+| `tile_ground` | `128×128` | War-torn desert gravel & earth ground tile |
+| `prop_brick_ruin_full` / `_damaged` / `_critical` | `112×112` | Half-destroyed red-brick urban building (3 progressive damage stages) |
+| `prop_rubble` | `96×96` | Passable collapsed brick rubble pile |
+| `prop_sandbag` | `88×88` | Stacked 2.5D military sandbag emplacement |
+| `prop_hedgehog` | `72×72` | Indestructible steel anti-tank Czech hedgehog |
+| `prop_bush` | `96×96` | Dense camouflage bush cluster (fades semi-transparent when tanks enter) |
+| `prop_crater` | `84×84` | Scorched 2.5D shell blast crater |
+| `prop_hq_bunker` / `prop_hq_destroyed` | `128×128` | Allied Command HQ concrete bunker (with live spinning radar dish) |
+| `fx_explosion_0`..`3` | `84×84` | 4-frame 2.5D layered explosion animation |
 
-> **Regenerating Default Assets**: If `GameAssets/` PNGs are deleted, Xcode's pre-build script automatically runs `Scripts/GenerateAssets.swift` using CoreGraphics. You can also run it manually on macOS:
-> ```bash
-> xcrun --sdk macosx swift Scripts/GenerateAssets.swift GameAssets
-> ```
+### 3. `GameAssets/Maps/stage_1_1.json` — Free-Coordinate Map Schema
 
-### 3. `GameAssets/Maps/` — Stage & Wave JSON Config
-
-Edit `GameAssets/Maps/stage_1_1.json` to tune map layout, Boss arrival time (`bossTriggerSeconds: 45.0`), wave spawn cadence, drop probabilities, and Boss/unit stats.
-
-**Grid Tile Codes (`13 columns × 15 rows`)**:
-- `0` — Tactical sand / tarmac road
-- `1` — Destructible rust-red brick wall (2 damage stages before destruction)
-- `2` — Indestructible anti-tank steel barrier
-- `3` — Sandbag bunker cover
-- `4` — Canal waterway (impassable for tanks; projectiles fly over)
-- `5` — Camouflage foliage net (semi-transparent cover)
-- `9` — Allied Command HQ Eagle bunker
+Defines `worldWidth`/`worldHeight`, `roads` (asphalt segments & zebra `crosswalks`), `canal` & concrete `bridges`, `craters`, `structures` (`brick_ruin`, `sandbag`, `hedgehog`, `bush` at free `(x, y)` coordinates), `playerSpawn`, `hqPosition`, `enemySpawns`, `bossSpawn`, `bossTriggerSeconds: 45.0`, and unit/Boss stats.
 
 ---
 
-## Local Build (macOS + XcodeGen)
+## Local Build & TestFlight CI
 
 ```bash
 brew install xcodegen
@@ -96,27 +75,4 @@ xcodegen generate --spec project.yml
 open LYGameTank.xcodeproj
 ```
 
----
-
-## GitHub Actions TestFlight CI/CD
-
-Workflow file: [`.github/workflows/testflight.yml`](.github/workflows/testflight.yml)
-
-Every push to `main` installs XcodeGen, generates `LYGameTank.xcodeproj`, increments `CURRENT_PROJECT_VERSION` using `GITHUB_RUN_NUMBER`, archives a Release build, and uploads directly to TestFlight.
-
-### Supported Repository Secrets
-
-**Option 1 — Manual Certificate & Provisioning Profile (Recommended for fixed profiles):**
-- `APP_STORE_CONNECT_API_KEY_ID` (or `ASC_KEY_ID`)
-- `APP_STORE_CONNECT_ISSUER_ID` (or `ASC_ISSUER_ID`)
-- `APP_STORE_CONNECT_PRIVATE_KEY` (or `ASC_KEY_P8`, raw PEM or Base64)
-- `BUILD_CERTIFICATE_BASE64`
-- `P12_PASSWORD`
-- `PROVISIONING_PROFILE_BASE64`
-- `KEYCHAIN_PASSWORD`
-
-**Option 2 — Automatic Cloud Signing via App Store Connect API Key:**
-- `APPLE_TEAM_ID`
-- `ASC_KEY_ID` (or `APP_STORE_CONNECT_API_KEY_ID`)
-- `ASC_ISSUER_ID` (or `APP_STORE_CONNECT_ISSUER_ID`)
-- `ASC_KEY_P8` (or `APP_STORE_CONNECT_PRIVATE_KEY`)
+Pushing to `main` automatically runs [`.github/workflows/testflight.yml`](.github/workflows/testflight.yml), increments `CURRENT_PROJECT_VERSION` via `GITHUB_RUN_NUMBER`, archives the universal Release build, and uploads directly to TestFlight.

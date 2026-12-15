@@ -65,10 +65,10 @@ targets:
           - UIInterfaceOrientationLandscapeLeft
           - UIInterfaceOrientationLandscapeRight
     preBuildScripts:
-      - name: "Ensure 2.5D GameAssets Generated"
+      - name: "Ensure 2.5D Isometric GameAssets Generated"
         script: |
-          if [ ! -f "${SRCROOT}/GameAssets/Vehicles/player_desert_tank@3x.png" ] || [ ! -f "${SRCROOT}/GameAssets/Tiles/tile_brick_full@3x.png" ]; then
-            echo "Generating default 2.5D military assets via Swift CoreGraphics script..."
+          if [ ! -f "${SRCROOT}/GameAssets/Vehicles/player_desert_tank_hull_00@3x.png" ] || [ ! -f "${SRCROOT}/GameAssets/Tiles/prop_brick_ruin_full@3x.png" ]; then
+            echo "Generating default 2.5D isometric military assets via Swift CoreGraphics script..."
             xcrun --sdk macosx swift "${SRCROOT}/Scripts/GenerateAssets.swift" "${SRCROOT}/GameAssets"
           fi
         basedOnDependencyAnalysis: false

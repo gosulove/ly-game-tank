@@ -1,8 +1,8 @@
 import SwiftUI
 
-/// Top Tactical Military HUD featuring Stage label (5-tap Hidden Debug trigger), Score,
-/// Expandable Armor bar (>100% cap), Bomb icons, Boss Countdown / Boss HP bar,
-/// Live Mini Tactical Radar, and Pause/Mute buttons.
+/// Compact embedded translucent Top Tactical HUD overlaid in top SafeArea above the full-screen 2.5D battlefield.
+/// Includes STAGE 1-1 (5-tap Hidden Debug trigger), SCORE, expandable >100% ARMOR bar, BOMBS,
+/// red warning-styled BOSS IN countdown / IRON BEHEMOTH HP bar, Live Mini Radar, and Pause/Mute controls.
 struct TacticalHUDView: View {
     @ObservedObject var hudState: GameHUDState
     let isRegularLayout: Bool
@@ -13,35 +13,35 @@ struct TacticalHUDView: View {
     var body: some View {
         VStack(spacing: 6) {
             HStack(alignment: .center, spacing: isRegularLayout ? 16 : 8) {
-                // LEFT: Stage, Score, Armor Bar, Bomb Icons
                 leftTelemetryColumn
                     .frame(maxWidth: .infinity, alignment: .leading)
 
-                // CENTER: Boss Countdown OR Active Boss Health Status
-                centerMissionClock
-                    .frame(minWidth: isRegularLayout ? 175 : 108)
+                centerBossAlertClock
+                    .frame(minWidth: isRegularLayout ? 176 : 108)
 
-                // RIGHT: Mini Tactical Radar + Pause / Mute Quick Buttons
                 rightRadarAndActions
             }
-            .padding(.horizontal, isRegularLayout ? 16 : 10)
+            .padding(.horizontal, isRegularLayout ? 14 : 9)
             .padding(.vertical, isRegularLayout ? 8 : 6)
             .background(
-                RoundedRectangle(cornerRadius: 10)
+                RoundedRectangle(cornerRadius: 11)
                     .fill(
                         LinearGradient(
-                            colors: [TacticalPalette.armorSteel, TacticalPalette.steelDeep],
+                            colors: [
+                                TacticalPalette.armorSteel.opacity(0.86),
+                                TacticalPalette.steelDeep.opacity(0.90)
+                            ],
                             startPoint: .top,
                             endPoint: .bottom
                         )
                     )
                     .overlay(
-                        RoundedRectangle(cornerRadius: 10)
-                            .strokeBorder(TacticalPalette.steelBorder.opacity(0.8), lineWidth: 1.2)
+                        RoundedRectangle(cornerRadius: 11)
+                            .strokeBorder(TacticalPalette.steelBorder.opacity(0.78), lineWidth: 1.2)
                     )
+                    .shadow(color: .black.opacity(0.45), radius: 8, x: 0, y: 4)
             )
 
-            // Expanded Boss Armor Bar when IRON BEHEMOTH enters the arena
             if hudState.isBossActive {
                 bossHealthBar
                     .transition(.move(edge: .top).combined(with: .opacity))
@@ -50,7 +50,7 @@ struct TacticalHUDView: View {
         .animation(.easeInOut(duration: 0.22), value: hudState.isBossActive)
     }
 
-    // MARK: - Left Telemetry
+    // MARK: - Left Telemetry (STAGE 1-1, SCORE, ARMOR, BOMBS)
 
     private var leftTelemetryColumn: some View {
         VStack(alignment: .leading, spacing: 4) {
@@ -80,7 +80,6 @@ struct TacticalHUDView: View {
                     .minimumScaleFactor(0.8)
             }
 
-            // Expandable Armor Bar (Supports exceeding initial 100% max)
             HStack(spacing: 5) {
                 Text("ARMOR")
                     .font(.system(size: isRegularLayout ? 10 : 8.5, weight: .heavy, design: .monospaced))
@@ -91,7 +90,7 @@ struct TacticalHUDView: View {
                     let isOvercharged = hudState.maxArmor > hudState.baseArmor
                     ZStack(alignment: .leading) {
                         RoundedRectangle(cornerRadius: 3)
-                            .fill(Color.black.opacity(0.65))
+                            .fill(Color.black.opacity(0.72))
                         RoundedRectangle(cornerRadius: 3)
                             .fill(
                                 LinearGradient(
@@ -108,15 +107,14 @@ struct TacticalHUDView: View {
                     )
                 }
                 .frame(height: isRegularLayout ? 11 : 9)
-                .frame(maxWidth: isRegularLayout ? 150 : 96)
+                .frame(maxWidth: isRegularLayout ? 150 : 92)
 
                 Text("\(hudState.armor)/\(hudState.maxArmor)")
                     .font(.system(size: isRegularLayout ? 10 : 8.5, weight: .bold, design: .monospaced))
-                    .foregroundColor(hudState.armor <= 30 ? TacticalPalette.alertOrange : TacticalPalette.hudCream)
+                    .foregroundColor(hudState.armor <= 30 ? TacticalPalette.fireRed : TacticalPalette.hudCream)
                     .fixedSize()
             }
 
-            // Bomb Stock Indicators
             HStack(spacing: 4) {
                 Text("BOMBS")
                     .font(.system(size: isRegularLayout ? 10 : 8.5, weight: .heavy, design: .monospaced))
@@ -137,41 +135,45 @@ struct TacticalHUDView: View {
             return [TacticalPalette.fireRed, TacticalPalette.alertOrange]
         }
         if overcharged {
-            return [TacticalPalette.medGreen, Color(red: 0.42, green: 0.94, blue: 0.62)]
+            return [TacticalPalette.medGreen, Color(red: 0.42, green: 0.96, blue: 0.64)]
         }
         return [TacticalPalette.oliveGreen, TacticalPalette.medGreen]
     }
 
-    // MARK: - Center Boss Countdown
+    // MARK: - Center Red Warning-Styled Boss Countdown
 
-    private var centerMissionClock: some View {
+    private var centerBossAlertClock: some View {
         let isUrgent = !hudState.isBossActive && hudState.bossCountdown <= 10.0
-        return VStack(spacing: 2) {
-            Text(hudState.isBossActive ? "BOSS ENGAGED" : "BOSS IN")
-                .font(.system(size: isRegularLayout ? 10 : 8.5, weight: .black, design: .monospaced))
-                .foregroundColor(hudState.isBossActive || isUrgent ? TacticalPalette.alertOrange : TacticalPalette.desertSand)
-                .tracking(0.8)
+        return VStack(spacing: 1) {
+            HStack(spacing: 3) {
+                Image(systemName: "exclamationmark.triangle.fill")
+                    .font(.system(size: isRegularLayout ? 9 : 7.5, weight: .black))
+                Text(hudState.isBossActive ? "BOSS ACTIVE" : "BOSS IN")
+                    .font(.system(size: isRegularLayout ? 9.5 : 8, weight: .black, design: .monospaced))
+                    .tracking(0.6)
+            }
+            .foregroundColor(Color(red: 1.0, green: 0.38, blue: 0.22))
 
             Text(hudState.isBossActive ? "ALERT" : hudState.formattedBossCountdown)
-                .font(.system(size: isRegularLayout ? 20 : 15, weight: .black, design: .monospaced))
-                .foregroundColor(hudState.isBossActive || isUrgent ? Color(red: 1.0, green: 0.42, blue: 0.14) : TacticalPalette.hudCream)
+                .font(.system(size: isRegularLayout ? 19 : 15, weight: .black, design: .monospaced))
+                .foregroundColor(isUrgent || hudState.isBossActive ? Color(red: 1.0, green: 0.28, blue: 0.18) : Color(red: 1.0, green: 0.86, blue: 0.78))
         }
         .padding(.horizontal, isRegularLayout ? 12 : 8)
         .padding(.vertical, 5)
         .background(
             RoundedRectangle(cornerRadius: 7)
-                .fill(Color.black.opacity(0.5))
+                .fill(Color(red: 46 / 255, green: 14 / 255, blue: 12 / 255).opacity(0.92))
                 .overlay(
                     RoundedRectangle(cornerRadius: 7)
                         .strokeBorder(
-                            (hudState.isBossActive || isUrgent) ? TacticalPalette.alertOrange : TacticalPalette.steelBorder.opacity(0.7),
-                            lineWidth: 1.2
+                            (isUrgent || hudState.isBossActive) ? TacticalPalette.fireRed : TacticalPalette.fireRed.opacity(0.75),
+                            lineWidth: isUrgent ? 1.8 : 1.2
                         )
                 )
         )
     }
 
-    // MARK: - Right Mini Tactical Radar & Controls
+    // MARK: - Right Mini Tactical Radar & Pause / Mute
 
     private var rightRadarAndActions: some View {
         HStack(spacing: isRegularLayout ? 10 : 6) {
@@ -183,7 +185,7 @@ struct TacticalHUDView: View {
                         .font(.system(size: isRegularLayout ? 14 : 11, weight: .bold))
                         .foregroundColor(TacticalPalette.hudCream)
                         .frame(width: isRegularLayout ? 32 : 26, height: isRegularLayout ? 25 : 20)
-                        .background(TacticalPalette.oliveGreen.opacity(0.85))
+                        .background(TacticalPalette.oliveGreen.opacity(0.9))
                         .cornerRadius(5)
                         .overlay(RoundedRectangle(cornerRadius: 5).strokeBorder(TacticalPalette.steelBorder, lineWidth: 1))
                 }
@@ -220,7 +222,7 @@ struct TacticalHUDView: View {
             GeometryReader { geo in
                 ZStack(alignment: .leading) {
                     RoundedRectangle(cornerRadius: 4)
-                        .fill(Color.black.opacity(0.75))
+                        .fill(Color.black.opacity(0.78))
                     RoundedRectangle(cornerRadius: 4)
                         .fill(
                             LinearGradient(
@@ -246,17 +248,17 @@ struct TacticalHUDView: View {
         .padding(.horizontal, 10)
         .padding(.vertical, 5)
         .background(
-            RoundedRectangle(cornerRadius: 7)
-                .fill(Color(red: 36 / 255, green: 18 / 255, blue: 14 / 255).opacity(0.95))
+            RoundedRectangle(cornerRadius: 8)
+                .fill(Color(red: 42 / 255, green: 16 / 255, blue: 12 / 255).opacity(0.92))
                 .overlay(
-                    RoundedRectangle(cornerRadius: 7)
-                        .strokeBorder(TacticalPalette.alertOrange.opacity(0.85), lineWidth: 1.2)
+                    RoundedRectangle(cornerRadius: 8)
+                        .strokeBorder(TacticalPalette.alertOrange.opacity(0.9), lineWidth: 1.2)
                 )
         )
     }
 }
 
-// MARK: - Live Mini Tactical Radar
+// MARK: - Live Mini Tactical Radar (Shows Canal, Urban Crossroads & Live Unit Blips)
 
 struct MiniRadarView: View {
     let blips: [RadarBlip]
@@ -265,26 +267,31 @@ struct MiniRadarView: View {
     var body: some View {
         ZStack {
             RoundedRectangle(cornerRadius: 6)
-                .fill(Color(red: 14 / 255, green: 26 / 255, blue: 18 / 255))
+                .fill(Color(red: 12 / 255, green: 24 / 255, blue: 16 / 255).opacity(0.95))
                 .overlay(
                     RoundedRectangle(cornerRadius: 6)
                         .strokeBorder(TacticalPalette.oliveGreen, lineWidth: 1.5)
                 )
 
-            // Radar crosshairs & concentric sweep ring
+            // Canal water band indicator (normalized y ≈ 0.28 from top)
+            Rectangle()
+                .fill(Color.cyan.opacity(0.22))
+                .frame(height: 3.5)
+                .position(x: size * 0.5, y: size * 0.28)
+
+            // Urban crossroads X schematic lines
             Path { path in
-                path.move(to: CGPoint(x: size * 0.5, y: 2))
-                path.addLine(to: CGPoint(x: size * 0.5, y: size - 2))
-                path.move(to: CGPoint(x: 2, y: size * 0.5))
-                path.addLine(to: CGPoint(x: size - 2, y: size * 0.5))
+                path.move(to: CGPoint(x: size * 0.14, y: size * 0.88))
+                path.addLine(to: CGPoint(x: size * 0.86, y: size * 0.22))
+                path.move(to: CGPoint(x: size * 0.86, y: size * 0.88))
+                path.addLine(to: CGPoint(x: size * 0.14, y: size * 0.22))
             }
-            .stroke(TacticalPalette.medGreen.opacity(0.25), lineWidth: 0.7)
+            .stroke(TacticalPalette.medGreen.opacity(0.28), lineWidth: 1.0)
 
             Circle()
-                .strokeBorder(TacticalPalette.medGreen.opacity(0.25), lineWidth: 0.7)
+                .strokeBorder(TacticalPalette.medGreen.opacity(0.22), lineWidth: 0.7)
                 .padding(size * 0.22)
 
-            // Live battlefield blips
             ForEach(blips) { blip in
                 blipDot(for: blip)
                     .position(
@@ -303,7 +310,8 @@ struct MiniRadarView: View {
         case .player:
             Circle()
                 .fill(Color.green)
-                .frame(width: 5, height: 5)
+                .overlay(Circle().stroke(Color.white, lineWidth: 0.6))
+                .frame(width: 5.5, height: 5.5)
         case .hq:
             Rectangle()
                 .fill(Color.yellow)
@@ -316,7 +324,7 @@ struct MiniRadarView: View {
             Circle()
                 .fill(TacticalPalette.alertOrange)
                 .overlay(Circle().stroke(Color.white, lineWidth: 1))
-                .frame(width: 8, height: 8)
+                .frame(width: 8.5, height: 8.5)
         case .pickup:
             Circle()
                 .fill(Color.cyan)

@@ -1,18 +1,90 @@
 {
   "stageId": "1-1",
   "stageName": "STAGE 1-1",
-  "subtitle": "IRON FRONTIER",
+  "subtitle": "OPERATION CROSSING",
   "bossTriggerSeconds": 45.0,
-  "gridColumns": 13,
-  "gridRows": 15,
-  "playerSpawn": { "col": 4, "row": 14 },
-  "hqPosition": { "col": 6, "row": 14 },
+  "worldWidth": 1600,
+  "worldHeight": 1320,
+  "playerSpawn": { "x": 800, "y": 370 },
+  "hqPosition": { "x": 800, "y": 185 },
+  "bossSpawn": { "x": 800, "y": 1190 },
   "enemySpawns": [
-    { "col": 1, "row": 0 },
-    { "col": 6, "row": 0 },
-    { "col": 11, "row": 0 }
+    { "x": 300, "y": 1185 },
+    { "x": 800, "y": 1185 },
+    { "x": 1300, "y": 1185 }
   ],
-  "bossSpawn": { "col": 6, "row": 1 },
+  "roads": {
+    "intersectionCenter": { "x": 800, "y": 580 },
+    "laneWidth": 136,
+    "segments": [
+      { "startX": 180, "startY": 115, "endX": 1420, "endY": 1045, "width": 136 },
+      { "startX": 1420, "startY": 115, "endX": 180, "endY": 1045, "width": 136 },
+      { "startX": 800, "startY": 580, "endX": 800, "endY": 1280, "width": 144 }
+    ],
+    "crosswalks": [
+      { "x": 688, "y": 496, "angleDeg": 36.87, "width": 124 },
+      { "x": 912, "y": 664, "angleDeg": 36.87, "width": 124 },
+      { "x": 912, "y": 496, "angleDeg": -36.87, "width": 124 },
+      { "x": 688, "y": 664, "angleDeg": -36.87, "width": 124 }
+    ]
+  },
+  "canal": {
+    "centerY": 945,
+    "height": 112,
+    "bridges": [
+      { "x": 315, "width": 168 },
+      { "x": 800, "width": 186 },
+      { "x": 1285, "width": 168 }
+    ]
+  },
+  "craters": [
+    { "x": 540, "y": 420, "scale": 1.05 },
+    { "x": 1065, "y": 440, "scale": 0.95 },
+    { "x": 640, "y": 745, "scale": 1.15 },
+    { "x": 975, "y": 775, "scale": 0.90 },
+    { "x": 395, "y": 615, "scale": 1.0 },
+    { "x": 1210, "y": 605, "scale": 1.1 },
+    { "x": 815, "y": 1085, "scale": 1.2 },
+    { "x": 475, "y": 1100, "scale": 0.85 },
+    { "x": 1135, "y": 1110, "scale": 0.9 }
+  ],
+  "structures": [
+    { "type": "brick_ruin", "x": 655, "y": 240, "hp": 3 },
+    { "type": "brick_ruin", "x": 945, "y": 240, "hp": 3 },
+    { "type": "sandbag",    "x": 800, "y": 282, "hp": 2 },
+
+    { "type": "brick_ruin", "x": 530, "y": 580, "hp": 3 },
+    { "type": "brick_ruin", "x": 1070, "y": 580, "hp": 3 },
+    { "type": "brick_ruin", "x": 420, "y": 755, "hp": 3 },
+    { "type": "brick_ruin", "x": 1180, "y": 755, "hp": 3 },
+    { "type": "brick_ruin", "x": 390, "y": 405, "hp": 3 },
+    { "type": "brick_ruin", "x": 1210, "y": 405, "hp": 3 },
+    { "type": "brick_ruin", "x": 640, "y": 825, "hp": 3 },
+    { "type": "brick_ruin", "x": 960, "y": 825, "hp": 3 },
+
+    { "type": "sandbag",    "x": 635, "y": 415, "hp": 2 },
+    { "type": "sandbag",    "x": 965, "y": 415, "hp": 2 },
+    { "type": "sandbag",    "x": 510, "y": 845, "hp": 2 },
+    { "type": "sandbag",    "x": 1090, "y": 845, "hp": 2 },
+    { "type": "sandbag",    "x": 545, "y": 1085, "hp": 2 },
+    { "type": "sandbag",    "x": 1055, "y": 1085, "hp": 2 },
+
+    { "type": "hedgehog",   "x": 680, "y": 1045, "hp": 999 },
+    { "type": "hedgehog",   "x": 920, "y": 1045, "hp": 999 },
+    { "type": "hedgehog",   "x": 455, "y": 525, "hp": 999 },
+    { "type": "hedgehog",   "x": 1145, "y": 525, "hp": 999 },
+    { "type": "hedgehog",   "x": 205, "y": 780, "hp": 999 },
+    { "type": "hedgehog",   "x": 1395, "y": 780, "hp": 999 },
+
+    { "type": "bush",       "x": 295, "y": 595, "hp": 0 },
+    { "type": "bush",       "x": 1305, "y": 595, "hp": 0 },
+    { "type": "bush",       "x": 660, "y": 725, "hp": 0 },
+    { "type": "bush",       "x": 940, "y": 725, "hp": 0 },
+    { "type": "bush",       "x": 500, "y": 290, "hp": 0 },
+    { "type": "bush",       "x": 1100, "y": 290, "hp": 0 },
+    { "type": "bush",       "x": 230, "y": 1095, "hp": 0 },
+    { "type": "bush",       "x": 1370, "y": 1095, "hp": 0 }
+  ],
   "playerConfig": {
     "vehicleAsset": "player_desert_tank",
     "vehicleName": "DESERT LIGHT ASSAULT",
@@ -20,36 +92,36 @@
     "maxArmorCap": 250,
     "initialBombs": 2,
     "maxBombs": 5,
-    "moveSpeedTilesPerSec": 3.55,
-    "fireCooldown": 0.22,
-    "bulletSpeedTilesPerSec": 10.5,
+    "moveSpeed": 215,
+    "fireCooldown": 0.20,
+    "bulletSpeed": 620,
     "bulletDamage": 22
   },
   "waveConfig": {
-    "spawnIntervalSeconds": 3.1,
-    "minSpawnIntervalSeconds": 2.1,
-    "maxConcurrentEnemies": 5,
+    "spawnIntervalSeconds": 3.0,
+    "minSpawnIntervalSeconds": 2.0,
+    "maxConcurrentEnemies": 6,
     "scoutRatio": 0.58,
-    "hpKitDropChance": 0.28,
+    "hpKitDropChance": 0.30,
     "bombCrateDropChance": 0.16,
     "hpKitHealAmount": 25,
     "hpKitMaxBonus": 25,
     "enemies": {
       "scout": {
         "asset": "enemy_scout",
-        "maxHealth": 40,
-        "moveSpeedTilesPerSec": 2.85,
-        "fireCooldown": 1.75,
-        "bulletSpeedTilesPerSec": 7.6,
+        "maxHealth": 42,
+        "moveSpeed": 152,
+        "fireCooldown": 1.85,
+        "bulletSpeed": 420,
         "bulletDamage": 12,
         "scoreValue": 150
       },
       "medium": {
         "asset": "enemy_medium",
-        "maxHealth": 88,
-        "moveSpeedTilesPerSec": 1.95,
-        "fireCooldown": 2.1,
-        "bulletSpeedTilesPerSec": 7.2,
+        "maxHealth": 92,
+        "moveSpeed": 106,
+        "fireCooldown": 2.15,
+        "bulletSpeed": 400,
         "bulletDamage": 20,
         "scoreValue": 300
       }
@@ -58,39 +130,13 @@
   "bossConfig": {
     "name": "IRON BEHEMOTH",
     "asset": "boss_iron_behemoth",
-    "maxHealth": 900,
-    "moveSpeedTilesPerSec": 1.15,
-    "spreadCooldown": 2.4,
+    "maxHealth": 950,
+    "moveSpeed": 72,
+    "spreadCooldown": 2.35,
     "heavyChargeDuration": 1.35,
-    "heavyCooldown": 5.5,
+    "heavyCooldown": 5.4,
     "spreadBulletDamage": 18,
     "heavyBulletDamage": 36,
     "scoreValue": 2500
-  },
-  "tileLegend": {
-    "0": "Tactical desert sand / tarmac road",
-    "1": "Destructible rust-red brick wall (2 damage stages)",
-    "2": "Indestructible anti-tank steel barrier",
-    "3": "Sandbag bunker cover (absorbs minor damage)",
-    "4": "Canal waterway (blocks tanks, shells fly over)",
-    "5": "Camouflage foliage net (semi-transparent cover)",
-    "9": "Allied Command HQ Eagle bunker"
-  },
-  "grid": [
-    [0, 0, 0, 0, 2, 0, 0, 0, 2, 0, 0, 0, 0],
-    [0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0],
-    [0, 1, 1, 0, 3, 0, 0, 0, 3, 0, 1, 1, 0],
-    [0, 0, 0, 0, 1, 1, 0, 1, 1, 0, 0, 0, 0],
-    [5, 5, 1, 0, 0, 0, 0, 0, 0, 0, 1, 5, 5],
-    [0, 0, 1, 2, 0, 3, 2, 3, 0, 2, 1, 0, 0],
-    [4, 4, 0, 0, 0, 0, 0, 0, 0, 0, 0, 4, 4],
-    [0, 0, 0, 1, 1, 5, 5, 5, 1, 1, 0, 0, 0],
-    [0, 3, 0, 1, 0, 0, 0, 0, 0, 1, 0, 3, 0],
-    [0, 1, 0, 0, 0, 2, 0, 2, 0, 0, 0, 1, 0],
-    [5, 1, 1, 0, 3, 0, 0, 0, 3, 0, 1, 1, 5],
-    [0, 0, 0, 0, 1, 0, 1, 0, 1, 0, 0, 0, 0],
-    [0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0],
-    [0, 0, 0, 0, 0, 1, 1, 1, 0, 0, 0, 0, 0],
-    [0, 0, 0, 0, 0, 1, 9, 1, 0, 0, 0, 0, 0]
-  ]
+  }
 }

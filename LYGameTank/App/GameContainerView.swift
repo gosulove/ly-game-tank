@@ -1,7 +1,8 @@
 import SwiftUI
 
-/// Adaptive Universal Game Container for iPhone 16+ (Compact Portrait) and iPad (Regular Portrait/Landscape).
-/// Boots directly into STAGE 1-1 Instant Play with zero menu friction.
+/// Full-Screen Edge-to-Edge 2.5D Isometric Battlefield Container (iPhone 16+ & iPad).
+/// Eliminates black letterboxing: the live SpriteKit battlefield fills 100% of the screen,
+/// with compact embedded Tactical HUD & 360° Military Controls positioned inside SafeArea.
 struct GameContainerView: View {
     @StateObject private var controller = GameSessionController()
 
@@ -21,36 +22,61 @@ private struct GameStageShellView: View {
     }
 
     var body: some View {
-        GeometryReader { geo in
-            let isWideIPad = isRegularLayout && geo.size.width > geo.size.height
+        ZStack {
+            // 1. Edge-to-Edge Full-Screen 2.5D Isometric Battlefield (Zero Black Bars!)
+            SpriteKitViewContainer(
+                scene: controller.scene,
+                isDebugEnabled: hudState.isDebugEnabled
+            )
+            .ignoresSafeArea()
 
-            ZStack {
-                // Armored steel tactical backdrop extending into safe edges
-                LinearGradient(
-                    colors: [TacticalPalette.steelDeep, TacticalPalette.armorSteel, TacticalPalette.steelDeep],
-                    startPoint: .top,
-                    endPoint: .bottom
+            // 2. Compact SafeArea-Aware HUD & Floating Military Control Pods
+            VStack(spacing: 0) {
+                TacticalHUDView(
+                    hudState: hudState,
+                    isRegularLayout: isRegularLayout,
+                    onStageTap: { controller.registerDebugTap() },
+                    onPauseToggle: { controller.togglePause() },
+                    onMuteToggle: { controller.toggleMute() }
                 )
-                .ignoresSafeArea()
+                .padding(.horizontal, isRegularLayout ? 20 : 10)
+                .padding(.top, isRegularLayout ? 8 : 4)
 
-                if isWideIPad {
-                    // iPad Landscape Ergonomic Layout: Maximized central 2.5D battlefield with bottom-corner controls
-                    iPadLandscapeLayout
-                } else if isRegularLayout {
-                    // iPad Portrait Layout: Large scaled battlefield + ergonomic corner console
-                    iPadPortraitLayout
-                } else {
-                    // iPhone 16+ Compact Portrait Layout: Top HUD + Mid 2.5D Battlefield + Bottom Tactile Console
-                    iPhoneCompactLayout
+                Spacer()
+
+                if hudState.isBossWarningActive {
+                    BossWarningBannerView(bossName: hudState.bossName)
+                        .transition(.opacity.combined(with: .scale(scale: 0.96)))
                 }
 
-                // Mission Accomplished / Failed / Paused Overlay
-                MissionOverlayView(
-                    hudState: hudState,
-                    onResume: { controller.togglePause() },
-                    onRestart: { controller.restartMission() }
-                )
+                Spacer()
+
+                // Bottom Ergonomic Military Control Deck (Floating over full-screen battlefield)
+                HStack(alignment: .bottom) {
+                    TacticalAnalogJoystickView(diameter: isRegularLayout ? 172 : 146) { vector in
+                        controller.setJoystickVector(vector)
+                    }
+
+                    Spacer()
+
+                    TacticalActionCluster(
+                        bombsCount: hudState.bombs,
+                        isRegularLayout: isRegularLayout,
+                        onFireChanged: { held in controller.setFireHeld(held) },
+                        onBombTap: { controller.triggerBomb() }
+                    )
+                }
+                .padding(.horizontal, isRegularLayout ? 28 : 16)
+                .padding(.bottom, isRegularLayout ? 18 : 10)
             }
+            .animation(.easeInOut(duration: 0.2), value: hudState.isBossWarningActive)
+
+            // 3. Victory / Defeat / Pause Overlays
+            MissionOverlayView(
+                hudState: hudState,
+                onResume: { controller.togglePause() },
+                onRestart: { controller.restartMission() }
+            )
         }
         .statusBarHidden(true)
         .persistentSystemOverlays(.hidden)
@@ -59,158 +85,6 @@ private struct GameStageShellView: View {
                 controller.setPaused(true)
             }
         }
-    }
-
-    // MARK: - iPhone 16+ Compact Portrait Layout
-
-    private var iPhoneCompactLayout: some View {
-        VStack(spacing: 8) {
-            TacticalHUDView(
-                hudState: hudState,
-                isRegularLayout: false,
-                onStageTap: { controller.registerDebugTap() },
-                onPauseToggle: { controller.togglePause() },
-                onMuteToggle: { controller.toggleMute() }
-            )
-            .padding(.horizontal, 8)
-            .padding(.top, 4)
-
-            battlefieldViewport
-                .padding(.horizontal, 6)
-
-            // Bottom physical-feel tactical control deck
-            HStack(alignment: .center) {
-                TacticalDPadView(diameter: 148) { dir in
-                    controller.setMoveDirection(dir)
-                }
-
-                Spacer(minLength: 12)
-
-                TacticalActionCluster(
-                    bombsCount: hudState.bombs,
-                    isRegularLayout: false,
-                    onFireChanged: { held in controller.setFireHeld(held) },
-                    onBombTap: { controller.triggerBomb() }
-                )
-            }
-            .padding(.horizontal, 18)
-            .padding(.top, 4)
-            .padding(.bottom, 8)
-            .background(
-                RoundedRectangle(cornerRadius: 16)
-                    .fill(TacticalPalette.steelDeep.opacity(0.82))
-                    .overlay(
-                        RoundedRectangle(cornerRadius: 16)
-                            .strokeBorder(TacticalPalette.steelBorder.opacity(0.55), lineWidth: 1)
-                    )
-                    .padding(.horizontal, 6)
-            )
-        }
-    }
-
-    // MARK: - iPad Portrait Layout
-
-    private var iPadPortraitLayout: some View {
-        VStack(spacing: 12) {
-            TacticalHUDView(
-                hudState: hudState,
-                isRegularLayout: true,
-                onStageTap: { controller.registerDebugTap() },
-                onPauseToggle: { controller.togglePause() },
-                onMuteToggle: { controller.toggleMute() }
-            )
-            .padding(.horizontal, 20)
-            .padding(.top, 8)
-
-            ZStack(alignment: .bottom) {
-                battlefieldViewport
-                    .padding(.horizontal, 20)
-                    .padding(.bottom, 16)
-
-                HStack(alignment: .bottom) {
-                    TacticalDPadView(diameter: 176) { dir in
-                        controller.setMoveDirection(dir)
-                    }
-                    Spacer()
-                    TacticalActionCluster(
-                        bombsCount: hudState.bombs,
-                        isRegularLayout: true,
-                        onFireChanged: { held in controller.setFireHeld(held) },
-                        onBombTap: { controller.triggerBomb() }
-                    )
-                }
-                .padding(.horizontal, 28)
-                .padding(.bottom, 18)
-            }
-        }
-    }
-
-    // MARK: - iPad Landscape Layout
-
-    private var iPadLandscapeLayout: some View {
-        VStack(spacing: 10) {
-            TacticalHUDView(
-                hudState: hudState,
-                isRegularLayout: true,
-                onStageTap: { controller.registerDebugTap() },
-                onPauseToggle: { controller.togglePause() },
-                onMuteToggle: { controller.toggleMute() }
-            )
-            .padding(.horizontal, 24)
-            .padding(.top, 8)
-
-            HStack(alignment: .bottom, spacing: 18) {
-                VStack {
-                    Spacer()
-                    TacticalDPadView(diameter: 180) { dir in
-                        controller.setMoveDirection(dir)
-                    }
-                }
-                .padding(.leading, 20)
-                .padding(.bottom, 20)
-
-                battlefieldViewport
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-
-                VStack {
-                    Spacer()
-                    TacticalActionCluster(
-                        bombsCount: hudState.bombs,
-                        isRegularLayout: true,
-                        onFireChanged: { held in controller.setFireHeld(held) },
-                        onBombTap: { controller.triggerBomb() }
-                    )
-                }
-                .padding(.trailing, 20)
-                .padding(.bottom, 24)
-            }
-            .padding(.bottom, 8)
-        }
-    }
-
-    // MARK: - Framed 2.5D Battlefield Viewport
-
-    private var battlefieldViewport: some View {
-        ZStack {
-            SpriteKitViewContainer(
-                scene: controller.scene,
-                isDebugEnabled: hudState.isDebugEnabled
-            )
-            .aspectRatio(13.0 / 15.0, contentMode: .fit)
-            .clipShape(RoundedRectangle(cornerRadius: 8))
-            .overlay(
-                RoundedRectangle(cornerRadius: 8)
-                    .strokeBorder(TacticalPalette.steelBorder, lineWidth: 2)
-            )
-            .shadow(color: .black.opacity(0.65), radius: 10, x: 0, y: 4)
-
-            if hudState.isBossWarningActive {
-                BossWarningBannerView(bossName: hudState.bossName)
-                    .transition(.opacity.combined(with: .scale(scale: 0.96)))
-            }
-        }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .animation(.easeInOut(duration: 0.2), value: hudState.isBossWarningActive)
     }
 }
 
@@ -233,8 +107,8 @@ final class GameSessionController: ObservableObject {
         HapticManager.shared.prepare()
     }
 
-    func setMoveDirection(_ direction: Direction?) {
-        scene.setMoveDirection(direction)
+    func setJoystickVector(_ vector: CGVector) {
+        scene.setJoystickVector(vector)
     }
 
     func setFireHeld(_ held: Bool) {

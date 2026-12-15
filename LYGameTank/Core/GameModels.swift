@@ -2,56 +2,38 @@ import Foundation
 import CoreGraphics
 import SwiftUI
 
-// MARK: - Direction
+// MARK: - 360° Isometric Angle Helpers
 
-enum Direction: CaseIterable, Equatable {
-    case up
-    case down
-    case left
-    case right
-
-    var vector: CGVector {
-        switch self {
-        case .up:    return CGVector(dx: 0, dy: 1)
-        case .down:  return CGVector(dx: 0, dy: -1)
-        case .left:  return CGVector(dx: -1, dy: 0)
-        case .right: return CGVector(dx: 1, dy: 0)
-        }
+enum IsoAngleMath {
+    /// Converts a standard velocity/aim vector (dx, dy) in SpriteKit world coordinates
+    /// into a 16-direction clockwise-from-North index (0 = North, 4 = East, 8 = South, 12 = West).
+    static func directionIndex16(dx: CGFloat, dy: CGFloat) -> Int {
+        guard hypot(dx, dy) > 0.001 else { return 0 }
+        let cwFromNorth = atan2(dx, dy) // 0 at +Y, +pi/2 at +X, +-pi at -Y, -pi/2 at -X
+        let positive = cwFromNorth < 0 ? (cwFromNorth + 2.0 * .pi) : cwFromNorth
+        return Int((positive / (2.0 * .pi) * 16.0).rounded()) % 16
     }
 
-    /// SpriteKit zRotation assuming base sprite faces UP (North).
-    var zRotation: CGFloat {
-        switch self {
-        case .up:    return 0
-        case .right: return -.pi / 2
-        case .down:  return .pi
-        case .left:  return .pi / 2
-        }
+    /// Converts a standard math angle (0 = East, +pi/2 = North) into a 16-direction index.
+    static func directionIndex16(mathAngle: CGFloat) -> Int {
+        directionIndex16(dx: cos(mathAngle), dy: sin(mathAngle))
     }
 
-    var opposite: Direction {
-        switch self {
-        case .up:    return .down
-        case .down:  return .up
-        case .left:  return .right
-        case .right: return .left
-        }
+    /// Shortest signed angular delta from `current` to `target` in [-pi, pi].
+    static func shortestAngleDelta(from current: CGFloat, to target: CGFloat) -> CGFloat {
+        var diff = (target - current).truncatingRemainder(dividingBy: 2.0 * .pi)
+        if diff > .pi { diff -= 2.0 * .pi }
+        if diff < -.pi { diff += 2.0 * .pi }
+        return diff
+    }
+
+    /// Dynamic 2.5D depth sorting: lower Y (closer to camera) renders in front.
+    static func dynamicZ(forY y: CGFloat, bias: CGFloat = 0) -> CGFloat {
+        2200.0 - y * 0.5 + bias
     }
 }
 
-// MARK: - Tile Type
-
-enum TileType: Int, Codable {
-    case ground  = 0
-    case brick   = 1
-    case steel   = 2
-    case sandbag = 3
-    case water   = 4
-    case bush    = 5
-    case hqEagle = 9
-}
-
-// MARK: - Physics Categories
+// MARK: - Physics Categories (Continuous Rigid Body)
 
 struct PhysicsCategory {
     static let none: UInt32         = 0
@@ -68,15 +50,62 @@ struct PhysicsCategory {
     static let pickup: UInt32       = 1 << 10
     static let worldBorder: UInt32  = 1 << 11
 
-    static let tankBlockers: UInt32 = brick | steel | sandbag | water | hq | worldBorder
-    static let bulletBlockers: UInt32 = brick | steel | sandbag | hq | worldBorder
+    static let tankPhysicalObstacles: UInt32 = brick | steel | sandbag | water | hq | worldBorder
 }
 
-// MARK: - Stage Map JSON Schema
+// MARK: - Free-Coordinate Stage JSON Schema (STAGE 1-1: OPERATION CROSSING)
 
-struct GridCoord: Codable, Equatable {
-    let col: Int
-    let row: Int
+struct WorldPoint: Codable, Equatable {
+    let x: Double
+    let y: Double
+
+    var cgPoint: CGPoint { CGPoint(x: x, y: y) }
+}
+
+struct RoadSegmentConfig: Codable {
+    let startX: Double
+    let startY: Double
+    let endX: Double
+    let endY: Double
+    let width: Double
+}
+
+struct CrosswalkConfig: Codable {
+    let x: Double
+    let y: Double
+    let angleDeg: Double
+    let width: Double
+}
+
+struct RoadNetworkConfig: Codable {
+    let intersectionCenter: WorldPoint
+    let laneWidth: Double
+    let segments: [RoadSegmentConfig]
+    let crosswalks: [CrosswalkConfig]
+}
+
+struct BridgeSpanConfig: Codable {
+    let x: Double
+    let width: Double
+}
+
+struct CanalConfig: Codable {
+    let centerY: Double
+    let height: Double
+    let bridges: [BridgeSpanConfig]
+}
+
+struct CraterPlacement: Codable {
+    let x: Double
+    let y: Double
+    let scale: Double
+}
+
+struct StructurePlacement: Codable {
+    let type: String // "brick_ruin", "sandbag", "hedgehog", "bush"
+    let x: Double
+    let y: Double
+    let hp: Int
 }
 
 struct PlayerStageConfig: Codable {
@@ -86,18 +115,18 @@ struct PlayerStageConfig: Codable {
     let maxArmorCap: Int
     let initialBombs: Int
     let maxBombs: Int
-    let moveSpeedTilesPerSec: Double
+    let moveSpeed: Double
     let fireCooldown: Double
-    let bulletSpeedTilesPerSec: Double
+    let bulletSpeed: Double
     let bulletDamage: Int
 }
 
 struct EnemyUnitConfig: Codable {
     let asset: String
     let maxHealth: Int
-    let moveSpeedTilesPerSec: Double
+    let moveSpeed: Double
     let fireCooldown: Double
-    let bulletSpeedTilesPerSec: Double
+    let bulletSpeed: Double
     let bulletDamage: Int
     let scoreValue: Int
 }
@@ -123,7 +152,7 @@ struct BossStageConfig: Codable {
     let name: String
     let asset: String
     let maxHealth: Int
-    let moveSpeedTilesPerSec: Double
+    let moveSpeed: Double
     let spreadCooldown: Double
     let heavyChargeDuration: Double
     let heavyCooldown: Double
@@ -137,19 +166,22 @@ struct StageMapData: Codable {
     let stageName: String
     let subtitle: String
     let bossTriggerSeconds: Double
-    let gridColumns: Int
-    let gridRows: Int
-    let playerSpawn: GridCoord
-    let hqPosition: GridCoord
-    let enemySpawns: [GridCoord]
-    let bossSpawn: GridCoord
+    let worldWidth: Double
+    let worldHeight: Double
+    let playerSpawn: WorldPoint
+    let hqPosition: WorldPoint
+    let bossSpawn: WorldPoint
+    let enemySpawns: [WorldPoint]
+    let roads: RoadNetworkConfig
+    let canal: CanalConfig
+    let craters: [CraterPlacement]
+    let structures: [StructurePlacement]
     let playerConfig: PlayerStageConfig
     let waveConfig: WaveStageConfig
     let bossConfig: BossStageConfig
-    let grid: [[Int]]
 }
 
-// MARK: - Pickup & Enemy Types
+// MARK: - Gameplay Enums
 
 enum EnemyArchetype {
     case scout
@@ -167,8 +199,6 @@ enum PickupType {
         }
     }
 }
-
-// MARK: - Mission Status & Radar Blips
 
 enum MissionOutcome: Equatable {
     case playing
@@ -198,6 +228,7 @@ struct RadarBlip: Identifiable {
 @MainActor
 final class GameHUDState: ObservableObject {
     @Published var stageName: String = "STAGE 1-1"
+    @Published var stageSubtitle: String = "OPERATION CROSSING"
     @Published var score: Int = 0
     @Published var armor: Int = 100
     @Published var maxArmor: Int = 100
@@ -209,8 +240,8 @@ final class GameHUDState: ObservableObject {
     @Published var isBossWarningActive: Bool = false
     @Published var isBossActive: Bool = false
     @Published var bossName: String = "IRON BEHEMOTH"
-    @Published var bossHealth: Int = 900
-    @Published var bossMaxHealth: Int = 900
+    @Published var bossHealth: Int = 950
+    @Published var bossMaxHealth: Int = 950
 
     @Published var enemiesDestroyed: Int = 0
     @Published var elapsedSeconds: Double = 0.0
@@ -240,6 +271,7 @@ final class GameHUDState: ObservableObject {
 
     func reset(from stage: StageMapData) {
         stageName = stage.stageName
+        stageSubtitle = stage.subtitle
         score = 0
         armor = stage.playerConfig.initialArmor
         maxArmor = stage.playerConfig.initialArmor
@@ -259,17 +291,17 @@ final class GameHUDState: ObservableObject {
     }
 }
 
-// MARK: - Tactical Color Palette (SwiftUI)
+// MARK: - Tactical Military Palette (SwiftUI)
 
 enum TacticalPalette {
     static let oliveGreen  = Color(red: 62 / 255, green: 75 / 255, blue: 54 / 255)   // #3E4B36
     static let armorSteel  = Color(red: 35 / 255, green: 41 / 255, blue: 44 / 255)   // #23292C
-    static let steelDeep   = Color(red: 19 / 255, green: 23 / 255, blue: 26 / 255)
-    static let steelBorder = Color(red: 78 / 255, green: 90 / 255, blue: 98 / 255)
+    static let steelDeep   = Color(red: 17 / 255, green: 21 / 255, blue: 24 / 255)
+    static let steelBorder = Color(red: 86 / 255, green: 98 / 255, blue: 106 / 255)
     static let rustBrick   = Color(red: 139 / 255, green: 74 / 255, blue: 47 / 255)  // #8B4A2F
     static let desertSand  = Color(red: 155 / 255, green: 130 / 255, blue: 91 / 255) // #9B825B
     static let alertOrange = Color(red: 230 / 255, green: 81 / 255, blue: 0 / 255)   // #E65100
-    static let fireRed     = Color(red: 198 / 255, green: 36 / 255, blue: 28 / 255)
-    static let medGreen    = Color(red: 48 / 255, green: 184 / 255, blue: 86 / 255)
-    static let hudCream    = Color(red: 236 / 255, green: 230 / 255, blue: 214 / 255)
+    static let fireRed     = Color(red: 204 / 255, green: 34 / 255, blue: 26 / 255)
+    static let medGreen    = Color(red: 46 / 255, green: 186 / 255, blue: 88 / 255)
+    static let hudCream    = Color(red: 238 / 255, green: 232 / 255, blue: 218 / 255)
 }
