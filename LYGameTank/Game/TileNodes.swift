@@ -273,7 +273,7 @@ enum IsometricEnvironmentBuilder {
             // Stamp photorealistic 45° frosted rail crossing tiles (`tile_snow_rail_cross`) at all rail/road junctions
             let crossAsset = stage.crosswalkTileAsset ?? "tile_snow_rail_cross"
             let crossTex = AssetManager.shared.stage2Texture(named: crossAsset, fallbackSize: CGSize(width: 430, height: 248))
-            for rc in stage.railCrossings ?? [plazaCenter] {
+            for rc in stage.railCrossings ?? [stage.roads.intersectionCenter] {
                 let crossing = SKSpriteNode(texture: crossTex, size: CGSize(width: 480, height: 278))
                 crossing.position = rc.cgPoint
                 crossing.zPosition = 26

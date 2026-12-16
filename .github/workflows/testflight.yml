@@ -192,8 +192,8 @@ jobs:
         if: steps.signing.outputs.signing_mode == 'automatic'
         run: |
           set -euo pipefail
-          # Offset by 1 because Run #4 failed before upload; keeps TestFlight builds sequential (Build 4, 5, ...)
-          BUILD_NUMBER=$((GITHUB_RUN_NUMBER > 4 ? GITHUB_RUN_NUMBER - 1 : GITHUB_RUN_NUMBER))
+          # Offset failed pre-upload runs (#4, #9) so TestFlight builds stay strictly sequential (Build 7, 8, 9, ...)
+          BUILD_NUMBER=$((GITHUB_RUN_NUMBER > 9 ? GITHUB_RUN_NUMBER - 2 : (GITHUB_RUN_NUMBER > 4 ? GITHUB_RUN_NUMBER - 1 : GITHUB_RUN_NUMBER)))
           echo "Building TestFlight Build #${BUILD_NUMBER} (GitHub Run #${GITHUB_RUN_NUMBER})..."
 
           # Archive unsigned so ephemeral CI runners never exhaust Apple Development certificate quotas;
