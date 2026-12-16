@@ -530,6 +530,8 @@ final class BattleScene: SKScene, SKPhysicsContactDelegate {
         player.fireTimer = effectiveCooldown
 
         let aim = player.turretAngle
+        // Sync 8-direction sprite pose immediately so muzzle tip matches displayed barrels on frame 0
+        player.setVisualFacingAngle(aim)
         let muzzle = player.nextMuzzleWorldPosition()
 
         switch weaponLevel {
@@ -1047,7 +1049,7 @@ final class BattleScene: SKScene, SKPhysicsContactDelegate {
         // Only evaluate visible bushes near the camera
         for bush in bushes where !bush.isHidden {
             let inside = vehiclePoints.contains {
-                hypot($0.x - bush.position.x, $0.y - bush.position.y) < 78.0
+                hypot($0.x - bush.position.x, $0.y - bush.position.y) < 94.0
             }
             bush.setVehicleInside(inside)
         }

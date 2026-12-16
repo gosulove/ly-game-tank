@@ -246,23 +246,27 @@ struct TacticalHUDView: View {
                     .fixedSize()
             }
 
-            HStack(spacing: 6) {
-                HStack(spacing: 3) {
+            HStack(spacing: isRegularLayout ? 7 : 4) {
+                HStack(spacing: isRegularLayout ? 3.5 : 2) {
                     Text("BOMBS")
-                        .font(.system(size: isRegularLayout ? 10 : 8, weight: .heavy, design: .monospaced))
+                        .font(.system(size: isRegularLayout ? 10 : 7.8, weight: .heavy, design: .monospaced))
                         .foregroundColor(TacticalPalette.desertSand)
-                    HStack(spacing: 2.5) {
+                        .lineLimit(1)
+                        .fixedSize(horizontal: true, vertical: false)
+                    HStack(spacing: isRegularLayout ? 2.5 : 1.5) {
                         ForEach(0..<hudState.maxBombs, id: \.self) { idx in
                             Image(systemName: idx < hudState.bombs ? "flame.fill" : "flame")
-                                .font(.system(size: isRegularLayout ? 11 : 8.5, weight: .bold))
+                                .font(.system(size: isRegularLayout ? 11 : 8.0, weight: .bold))
                                 .foregroundColor(idx < hudState.bombs ? TacticalPalette.alertOrange : Color.gray.opacity(0.35))
                         }
                     }
+                    .fixedSize(horizontal: true, vertical: false)
                 }
 
                 // Weapon Power Evolution Badge (WPN LV.1 / LV.2 / LV.3)
                 weaponTierBadge
             }
+            .minimumScaleFactor(0.8)
         }
     }
 
@@ -279,14 +283,16 @@ struct TacticalHUDView: View {
             ? Color(red: 186 / 255, green: 244 / 255, blue: 255 / 255)
             : (isMid ? Color(red: 255 / 255, green: 222 / 255, blue: 120 / 255) : TacticalPalette.hudCream)
 
-        return HStack(spacing: 2.5) {
+        return HStack(spacing: 2) {
             Image(systemName: isMax ? "bolt.fill" : (isMid ? "sparkles" : "scope"))
-                .font(.system(size: isRegularLayout ? 9.5 : 7.5, weight: .black))
+                .font(.system(size: isRegularLayout ? 9.5 : 7.2, weight: .black))
             Text("WPN LV.\(hudState.weaponLevel)")
-                .font(.system(size: isRegularLayout ? 9.5 : 7.8, weight: .black, design: .monospaced))
+                .font(.system(size: isRegularLayout ? 9.5 : 7.5, weight: .black, design: .monospaced))
+                .lineLimit(1)
         }
+        .fixedSize(horizontal: true, vertical: false)
         .foregroundColor(textCol)
-        .padding(.horizontal, isRegularLayout ? 6 : 4.5)
+        .padding(.horizontal, isRegularLayout ? 6 : 4)
         .padding(.vertical, 2)
         .background(bgCol)
         .cornerRadius(4)

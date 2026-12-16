@@ -24,6 +24,15 @@ final class AssetManager {
         lock.unlock()
     }
 
+    /// Loads the 8-direction realistic player tank textures (`player_tank_n` .. `player_tank_nw`).
+    func player8DirectionTextures(fallbackSize: CGSize = CGSize(width: 148, height: 148)) -> [Direction8: SKTexture] {
+        var dict: [Direction8: SKTexture] = [:]
+        for dir in Direction8.allCases {
+            dict[dir] = vehicleTexture(named: "player_tank_\(dir.assetSuffix)", fallbackSize: fallbackSize)
+        }
+        return dict
+    }
+
     /// Loads a 16-direction 2.5D isometric vehicle texture set (`<prefix>_00` .. `<prefix>_15`).
     func directionalVehicleTextures(prefix: String, fallbackSize: CGSize = CGSize(width: 92, height: 92)) -> [SKTexture] {
         (0..<16).map { idx in
@@ -127,7 +136,7 @@ final class AssetManager {
             let cg = context.cgContext
             let rect = CGRect(origin: .zero, size: size)
 
-            if name.hasPrefix("player_desert_tank") {
+            if name.hasPrefix("player_desert_tank") || name.hasPrefix("player_tank") {
                 UIColor(red: 0.65, green: 0.55, blue: 0.38, alpha: 1).setFill()
                 UIBezierPath(roundedRect: rect.insetBy(dx: 16, dy: 20), cornerRadius: 8).fill()
             } else if name.hasPrefix("enemy_scout") {

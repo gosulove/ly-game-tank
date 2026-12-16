@@ -1,7 +1,7 @@
 import SpriteKit
 import UIKit
 
-// MARK: - 1.6x Enlarged 16-Direction 2.5D Isometric Tank Node (Hull + Independent Turret)
+// MARK: - 8-Direction Realistic 2.5D Isometric Tank Node (Exact Muzzle Alignment & Zero Upside-Down Rotation)
 
 final class IsoTankNode: SKNode {
     let isPlayer: Bool
@@ -14,16 +14,15 @@ final class IsoTankNode: SKNode {
     let visualSize: CGSize
 
     private let hullSprite: SKSpriteNode
-    private let turretSprite: SKSpriteNode?
-    private let hullTextures: [SKTexture]
-    private let turretTextures: [SKTexture]?
+    private let player8Textures: [Direction8: SKTexture]
+    private let enemy16Textures: [SKTexture]
+
+    private(set) var currentDirection8: Direction8 = .nw
 
     var hullAngle: CGFloat = .pi * 0.83 {
         didSet { updateHullFrame() }
     }
-    var turretAngle: CGFloat = .pi * 0.83 {
-        didSet { updateTurretFrame() }
-    }
+    var turretAngle: CGFloat = .pi * 0.83
 
     var health: Int
     var maxHealth: Int
@@ -35,8 +34,8 @@ final class IsoTankNode: SKNode {
     var isInvincible: Bool = false
     var treadDistanceAccum: CGFloat = 0
 
-    private var lastHullIndex: Int = -1
-    private var lastTurretIndex: Int = -1
+    private var lastEnemyDirIndex: Int = -1
+    private var lastPlayerDir8: Direction8?
     private var healthBarBG: SKShapeNode?
     private var healthBarFill: SKShapeNode?
     private let barWidth: CGFloat = 58
@@ -67,26 +66,24 @@ final class IsoTankNode: SKNode {
         self.scoreValue = scoreValue
 
         if isPlayer {
-            self.hullTextures = AssetManager.shared.directionalVehicleTextures(prefix: "\(assetPrefix)_hull", fallbackSize: size)
-            self.turretTextures = AssetManager.shared.directionalVehicleTextures(prefix: "\(assetPrefix)_turret", fallbackSize: size)
-            self.hullSprite = SKSpriteNode(texture: hullTextures[0], size: size)
-            self.turretSprite = SKSpriteNode(texture: turretTextures?[0], size: size)
+            let dict = AssetManager.shared.player8DirectionTextures(fallbackSize: size)
+            self.player8Textures = dict
+            self.enemy16Textures = []
+            self.hullSprite = SKSpriteNode(texture: dict[.nw], size: size)
         } else {
-            self.hullTextures = AssetManager.shared.directionalVehicleTextures(prefix: assetPrefix, fallbackSize: size)
-            self.turretTextures = nil
-            self.hullSprite = SKSpriteNode(texture: hullTextures[0], size: size)
-            self.turretSprite = nil
+            self.player8Textures = [:]
+            let list = AssetManager.shared.directionalVehicleTextures(prefix: assetPrefix, fallbackSize: size)
+            self.enemy16Textures = list
+            self.hullSprite = SKSpriteNode(texture: list.first, size: size)
         }
 
         super.init()
         self.name = isPlayer ? "player_tank" : "enemy_tank"
 
+        // Strictly preserve 2.5D upright perspective (zRotation always 0)
+        hullSprite.zRotation = 0
         hullSprite.zPosition = 0
         addChild(hullSprite)
-        if let turret = turretSprite {
-            turret.zPosition = 2
-            addChild(turret)
-        }
 
         // Smooth continuous circular rigid body tuned for 1.6x vehicles gliding cleanly past obstacles
         let body = SKPhysicsBody(circleOfRadius: collisionRadius, center: CGPoint(x: 0, y: -10))
@@ -108,7 +105,6 @@ final class IsoTankNode: SKNode {
             setupHealthBar()
         }
         updateHullFrame()
-        updateTurretFrame()
     }
 
     required init?(coder aDecoder: NSCoder) {
@@ -143,19 +139,21 @@ final class IsoTankNode: SKNode {
     }
 
     private func updateVisualSprite(forAngle angle: CGFloat) {
-        let idx = IsoAngleMath.directionIndex16(mathAngle: angle)
-        if idx != lastHullIndex, idx >= 0, idx < hullTextures.count {
-            lastHullIndex = idx
-            hullSprite.texture = hullTextures[idx]
-        }
-    }
+        let dir8 = Direction8.from(mathAngle: angle)
+        currentDirection8 = dir8
+        hullSprite.zRotation = 0
 
-    private func updateTurretFrame() {
-        guard let turret = turretSprite, let textures = turretTextures else { return }
-        let idx = IsoAngleMath.directionIndex16(mathAngle: turretAngle)
-        if idx != lastTurretIndex, idx >= 0, idx < textures.count {
-            lastTurretIndex = idx
-            turret.texture = textures[idx]
+        if isPlayer {
+            if lastPlayerDir8 != dir8, let tex = player8Textures[dir8] {
+                lastPlayerDir8 = dir8
+                hullSprite.texture = tex
+            }
+        } else {
+            let idx = IsoAngleMath.directionIndex16(mathAngle: angle)
+            if idx != lastEnemyDirIndex, idx >= 0, idx < enemy16Textures.count {
+                lastEnemyDirIndex = idx
+                hullSprite.texture = enemy16Textures[idx]
+            }
         }
     }
 
@@ -176,42 +174,45 @@ final class IsoTankNode: SKNode {
             SKAction.colorize(withColorBlendFactor: 0.0, duration: 0.09)
         ])
         hullSprite.run(flash, withKey: "hitFlash")
-        turretSprite?.run(flash, withKey: "hitFlash")
 
         return health <= 0
     }
 
-    /// Exact 2.5D foreshortened dual-30mm barrel muzzle tip world position (scaled to 1.6x vehicle geometry).
+    /// Exact calibrated dual-30mm barrel tip local coordinate offset for each of the 8 compass poses.
+    func muzzleOffset(for direction: Direction8, leftBarrel: Bool) -> CGPoint {
+        let scale = visualSize.width / 148.0
+        let pair = direction.dualMuzzleOffsets
+        let base = leftBarrel ? pair.left : pair.right
+        return CGPoint(x: base.x * scale, y: base.y * scale)
+    }
+
+    /// Returns the exact world position of the currently displayed barrel muzzle tip.
     func nextMuzzleWorldPosition() -> CGPoint {
-        let aim = isPlayer ? turretAngle : hullAngle
-        let forwardDist = visualSize.width * 0.37
-        let sideOffset: CGFloat
         if isPlayer {
-            sideOffset = (useLeftBarrel ? -1.0 : 1.0) * 8.0
+            let offset = muzzleOffset(for: currentDirection8, leftBarrel: useLeftBarrel)
             useLeftBarrel.toggle()
-        } else {
-            sideOffset = 0
+            return CGPoint(x: position.x + offset.x, y: position.y + offset.y)
         }
 
-        let fwdX = cos(aim) * forwardDist
-        let fwdY = sin(aim) * forwardDist * 0.58
-        let perpX = -sin(aim) * sideOffset
-        let perpY = cos(aim) * sideOffset * 0.58
-        let elevationLift: CGFloat = 18.0
-
-        return CGPoint(x: position.x + fwdX + perpX, y: position.y + fwdY + perpY + elevationLift)
+        // Enemy tanks use 16-dir upright SW/SE concept poses; align muzzle to their active barrel hemisphere
+        let dirIdx = IsoAngleMath.directionIndex16(mathAngle: hullAngle)
+        let facingRightHemisphere = (dirIdx < 8)
+        let scale = visualSize.width / 148.0
+        let baseX: CGFloat = facingRightHemisphere ? 48.0 : -48.0
+        let baseY: CGFloat = -6.0 + sin(hullAngle) * 16.0
+        return CGPoint(x: position.x + baseX * scale, y: position.y + baseY * scale)
     }
 
     func shellEjectionPosition() -> CGPoint {
         let aim = turretAngle
-        let rightX = sin(aim) * 16.0
-        let rightY = -cos(aim) * 10.0
-        return CGPoint(x: position.x + rightX, y: position.y + rightY + 22.0)
+        let rightX = sin(aim) * 14.0
+        let rightY = -cos(aim) * 9.0
+        return CGPoint(x: position.x + rightX, y: position.y + rightY + 18.0)
     }
 
     func playTurretRecoil() {
         let aim = isPlayer ? turretAngle : hullAngle
-        let kick = CGVector(dx: -cos(aim) * 4.5, dy: -sin(aim) * 2.8)
+        let kick = CGVector(dx: -cos(aim) * 4.2, dy: -sin(aim) * 2.6)
         hullSprite.removeAction(forKey: "recoil")
         hullSprite.position = .zero
         hullSprite.run(SKAction.sequence([

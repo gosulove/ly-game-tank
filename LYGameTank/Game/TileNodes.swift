@@ -22,44 +22,44 @@ enum IsometricEnvironmentBuilder {
         return tex
     }()
 
-    /// Cached weathered cracked-asphalt road grain texture color-matched to concept `tile_crosswalk_iso` (#595C57).
+    /// Cached weathered cracked-asphalt road grain texture color-matched to concept `tile_crosswalk_iso` mouths RGB (99, 100, 96).
     private static let weatheredAsphaltTexture: SKTexture = {
         let size = CGSize(width: 256, height: 128)
         let renderer = UIGraphicsImageRenderer(size: size)
         let image = renderer.image { ctx in
             let cg = ctx.cgContext
-            // Base weathered charcoal-gray asphalt matching concept tile_crosswalk_iso RGB (91, 92, 87)
-            UIColor(red: 0.345, green: 0.355, blue: 0.335, alpha: 1.0).setFill()
+            // Exact weathered charcoal-gray asphalt matching concept tile_crosswalk_iso RGB (99, 100, 96)
+            UIColor(red: 0.388, green: 0.391, blue: 0.377, alpha: 1.0).setFill()
             cg.fill(CGRect(origin: .zero, size: size))
 
-            // Subtle longitudinal dark tire-wear lanes
-            UIColor(red: 0.25, green: 0.26, blue: 0.245, alpha: 0.38).setFill()
+            // Subtle longitudinal dark tire-wear tracks matching crosswalk ruts
+            UIColor(red: 0.285, green: 0.292, blue: 0.280, alpha: 0.36).setFill()
             cg.fill(CGRect(x: 0, y: 22, width: 256, height: 26))
             cg.fill(CGRect(x: 0, y: 80, width: 256, height: 26))
 
-            // Fine mineral aggregate grit & dusty patches
+            // Fine mineral aggregate grit & dusty weathered patches
             var seed: UInt64 = 0x5A3B_91C7
             func nextRand() -> CGFloat {
                 seed = seed &* 6364136223846793005 &+ 1442695040888963407
                 return CGFloat((seed >> 33) & 0xFFFF) / 65535.0
             }
-            for _ in 0..<260 {
+            for _ in 0..<280 {
                 let x = nextRand() * 256
                 let y = nextRand() * 128
                 let w = 1.5 + nextRand() * 3.5
                 let light = nextRand() > 0.5
                 if light {
-                    UIColor(red: 0.50, green: 0.49, blue: 0.45, alpha: 0.20).setFill()
+                    UIColor(red: 0.54, green: 0.53, blue: 0.50, alpha: 0.22).setFill()
                 } else {
-                    UIColor(red: 0.16, green: 0.17, blue: 0.16, alpha: 0.24).setFill()
+                    UIColor(red: 0.20, green: 0.21, blue: 0.20, alpha: 0.24).setFill()
                 }
                 cg.fill(CGRect(x: x, y: y, width: w, height: w))
             }
 
             // Hairline weathered tarmac fractures
-            cg.setStrokeColor(UIColor(red: 0.14, green: 0.14, blue: 0.13, alpha: 0.42).cgColor)
+            cg.setStrokeColor(UIColor(red: 0.16, green: 0.17, blue: 0.16, alpha: 0.42).cgColor)
             cg.setLineWidth(1.2)
-            for _ in 0..<8 {
+            for _ in 0..<9 {
                 var cx = nextRand() * 220 + 16
                 var cy = nextRand() * 100 + 14
                 cg.move(to: CGPoint(x: cx, y: cy))
@@ -218,12 +218,12 @@ enum IsometricEnvironmentBuilder {
             groundLayer.addChild(bakeContainer)
         }
 
-        // 8. Static weathered oil drums/supply clusters on actorLayer (cached static Z-order, returned for viewport culling)
+        // 8. Static weathered oil drums/supply clusters scaled 1.25x (96x96) for fuller battlefield presence
         var staticDecorNodes: [SKNode] = []
         if let barrels = stage.barrels {
-            let barrelTex = AssetManager.shared.tileTexture(named: "prop_barrel", fallbackSize: CGSize(width: 76, height: 76))
+            let barrelTex = AssetManager.shared.tileTexture(named: "prop_barrel", fallbackSize: CGSize(width: 96, height: 96))
             for pt in barrels {
-                let barrel = SKSpriteNode(texture: barrelTex, size: CGSize(width: 76, height: 76))
+                let barrel = SKSpriteNode(texture: barrelTex, size: CGSize(width: 96, height: 96))
                 barrel.position = pt.cgPoint
                 barrel.zPosition = IsoAngleMath.dynamicZ(forY: pt.cgPoint.y, bias: -8)
                 barrel.name = "static_barrel"
@@ -293,7 +293,7 @@ enum IsometricEnvironmentBuilder {
         layer.addChild(curbPatch)
 
         let asphaltBox = SKShapeNode(path: makeDiamond(h: halfAxis + 1.5))
-        asphaltBox.fillColor = UIColor(red: 0.345, green: 0.355, blue: 0.335, alpha: 1.0)
+        asphaltBox.fillColor = UIColor(red: 0.388, green: 0.391, blue: 0.377, alpha: 1.0)
         asphaltBox.strokeColor = .clear
         asphaltBox.zPosition = 20
         layer.addChild(asphaltBox)
@@ -318,7 +318,7 @@ enum IsometricEnvironmentBuilder {
         asphaltPath.closeSubpath()
 
         let asphaltCap = SKShapeNode(path: asphaltPath)
-        asphaltCap.fillColor = UIColor(red: 0.345, green: 0.355, blue: 0.335, alpha: 1.0)
+        asphaltCap.fillColor = UIColor(red: 0.388, green: 0.391, blue: 0.377, alpha: 1.0)
         asphaltCap.strokeColor = .clear
         asphaltCap.zPosition = 20
         layer.addChild(asphaltCap)
@@ -655,7 +655,7 @@ enum IsometricEnvironmentBuilder {
 
         // Seamless weathered asphalt road surface across bridge (matching concept crosswalk asphalt tone!)
         let road = SKShapeNode(path: isoQuad(hw: halfW - parapetWidth + 1.0, hl: halfL + 6.0))
-        road.fillColor = UIColor(red: 0.345, green: 0.355, blue: 0.335, alpha: 1.0)
+        road.fillColor = UIColor(red: 0.388, green: 0.391, blue: 0.377, alpha: 1.0)
         road.strokeColor = .clear
         road.zPosition = 0.3
         bridgeNode.addChild(road)
@@ -831,7 +831,7 @@ final class SteelHedgehogNode: SKSpriteNode {
 
 final class IsoBushNode: SKSpriteNode {
     init(position: CGPoint) {
-        let size = CGSize(width: 144, height: 144)
+        let size = CGSize(width: 180, height: 180)
         let texture = AssetManager.shared.tileTexture(named: "prop_bush", fallbackSize: size)
         super.init(texture: texture, color: .clear, size: size)
 

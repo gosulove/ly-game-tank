@@ -33,6 +33,54 @@ enum IsoAngleMath {
     }
 }
 
+// MARK: - 8-Direction Realistic 2.5D Tank Compass & Calibrated Muzzle Tips
+
+enum Direction8: Int, CaseIterable {
+    case n = 0
+    case ne
+    case e
+    case se
+    case s
+    case sw
+    case w
+    case nw
+
+    var assetSuffix: String {
+        switch self {
+        case .n:  return "n"
+        case .ne: return "ne"
+        case .e:  return "e"
+        case .se: return "se"
+        case .s:  return "s"
+        case .sw: return "sw"
+        case .w:  return "w"
+        case .nw: return "nw"
+        }
+    }
+
+    /// Maps any continuous math angle (0 = East, +pi/2 = North) to the nearest 8-way compass direction.
+    static func from(mathAngle: CGFloat) -> Direction8 {
+        let cwFromNorth = atan2(cos(mathAngle), sin(mathAngle))
+        let positive = cwFromNorth < 0 ? (cwFromNorth + 2.0 * .pi) : cwFromNorth
+        let idx = Int((positive / (2.0 * .pi) * 8.0).rounded()) % 8
+        return Direction8(rawValue: idx) ?? .sw
+    }
+
+    /// Pixel-calibrated dual-30mm barrel muzzle tip local offsets on a 148x148 pt SpriteKit node.
+    var dualMuzzleOffsets: (left: CGPoint, right: CGPoint) {
+        switch self {
+        case .n:  return (CGPoint(x: -6.0,  y:  49.0), CGPoint(x: -1.5,  y:  49.0))
+        case .ne: return (CGPoint(x: 36.0,  y:  44.5), CGPoint(x: 41.5,  y:  40.5))
+        case .e:  return (CGPoint(x: 56.0,  y:  15.5), CGPoint(x: 56.0,  y:  10.5))
+        case .se: return (CGPoint(x: 46.0,  y:  -5.0), CGPoint(x: 41.5,  y:  -9.5))
+        case .s:  return (CGPoint(x:  2.0,  y: -21.5), CGPoint(x: -3.5,  y: -21.5))
+        case .sw: return (CGPoint(x: -41.5, y:  -9.5), CGPoint(x: -46.5, y:  -5.0))
+        case .w:  return (CGPoint(x: -59.0, y:  12.5), CGPoint(x: -59.0, y:  17.0))
+        case .nw: return (CGPoint(x: -44.0, y:  38.5), CGPoint(x: -39.0, y:  43.0))
+        }
+    }
+}
+
 // MARK: - Physics Categories (Continuous Rigid Body)
 
 struct PhysicsCategory {
