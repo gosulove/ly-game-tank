@@ -135,7 +135,15 @@ final class IsoTankNode: SKNode {
     }
 
     private func updateHullFrame() {
-        let idx = IsoAngleMath.directionIndex16(mathAngle: hullAngle)
+        updateVisualSprite(forAngle: hullAngle)
+    }
+
+    func setVisualFacingAngle(_ angle: CGFloat) {
+        updateVisualSprite(forAngle: angle)
+    }
+
+    private func updateVisualSprite(forAngle angle: CGFloat) {
+        let idx = IsoAngleMath.directionIndex16(mathAngle: angle)
         if idx != lastHullIndex, idx >= 0, idx < hullTextures.count {
             lastHullIndex = idx
             hullSprite.texture = hullTextures[idx]
@@ -203,18 +211,17 @@ final class IsoTankNode: SKNode {
 
     func playTurretRecoil() {
         let aim = isPlayer ? turretAngle : hullAngle
-        let kick = CGVector(dx: -cos(aim) * 5.0, dy: -sin(aim) * 3.2)
-        let target = turretSprite ?? hullSprite
-        target.removeAction(forKey: "recoil")
-        target.position = .zero
-        target.run(SKAction.sequence([
+        let kick = CGVector(dx: -cos(aim) * 4.5, dy: -sin(aim) * 2.8)
+        hullSprite.removeAction(forKey: "recoil")
+        hullSprite.position = .zero
+        hullSprite.run(SKAction.sequence([
             SKAction.move(by: kick, duration: 0.03),
             SKAction.move(to: .zero, duration: 0.065)
         ]), withKey: "recoil")
     }
 }
 
-// MARK: - 1.6x Enlarged 16-Direction 2.5D Isometric Boss Node (IRON BEHEMOTH)
+// MARK: - 1.6x Enlarged 16-Direction 2.5D Isometric Boss Node (IRON BEHEMOTH + Enrage Phase <40% HP)
 
 final class IsoBossNode: SKNode {
     let config: BossStageConfig
@@ -232,6 +239,7 @@ final class IsoBossNode: SKNode {
     let maxHealth: Int
 
     var isEntering: Bool = true
+    private(set) var isEnraged: Bool = false
     var patrolPhase: CGFloat = 0
     var spreadTimer: TimeInterval = 1.5
     var heavyTimer: TimeInterval = 4.0
@@ -242,6 +250,7 @@ final class IsoBossNode: SKNode {
 
     private var chargeOrb: SKShapeNode?
     private var aimSightLine: SKShapeNode?
+    private var enrageAura: SKSpriteNode?
 
     var healthFraction: CGFloat {
         CGFloat(health) / CGFloat(max(1, maxHealth))
@@ -287,12 +296,55 @@ final class IsoBossNode: SKNode {
         }
     }
 
+    /// Triggers Boss Enrage Phase (<40% HP): glowing crimson-orange armor overheat & fiery aura.
+    func activateEnrageMode() {
+        guard !isEnraged else { return }
+        isEnraged = true
+
+        // Pulsing fiery overheat tint on the Boss armor chassis
+        let heatPulse = SKAction.repeatForever(SKAction.sequence([
+            SKAction.colorize(with: UIColor(red: 1.0, green: 0.24, blue: 0.04, alpha: 1.0), colorBlendFactor: 0.34, duration: 0.28),
+            SKAction.colorize(with: UIColor(red: 1.0, green: 0.42, blue: 0.08, alpha: 1.0), colorBlendFactor: 0.12, duration: 0.28)
+        ]))
+        sprite.run(heatPulse, withKey: "enrageHeat")
+
+        // Subtle crimson-orange ground shock aura underneath the Boss
+        let auraSize = CGSize(width: 230, height: 146)
+        let renderer = UIGraphicsImageRenderer(size: auraSize)
+        let img = renderer.image { ctx in
+            let cg = ctx.cgContext
+            let center = CGPoint(x: auraSize.width * 0.5, y: auraSize.height * 0.5)
+            let colors = [
+                UIColor(red: 1.0, green: 0.30, blue: 0.04, alpha: 0.55).cgColor,
+                UIColor(red: 0.96, green: 0.12, blue: 0.0, alpha: 0.22).cgColor,
+                UIColor(red: 0.96, green: 0.12, blue: 0.0, alpha: 0.0).cgColor
+            ] as CFArray
+            if let grad = CGGradient(colorsSpace: CGColorSpaceCreateDeviceRGB(), colors: colors, locations: [0.0, 0.60, 1.0]) {
+                cg.saveGState()
+                cg.translateBy(x: center.x, y: center.y)
+                cg.scaleBy(x: 1.0, y: 0.64)
+                cg.drawRadialGradient(grad, startCenter: .zero, startRadius: 12, endCenter: .zero, endRadius: 112, options: [])
+                cg.restoreGState()
+            }
+        }
+        let aura = SKSpriteNode(texture: SKTexture(image: img), size: auraSize)
+        aura.position = CGPoint(x: 0, y: -24)
+        aura.zPosition = -1
+        addChild(aura)
+        aura.run(SKAction.repeatForever(SKAction.sequence([
+            SKAction.group([SKAction.scale(to: 1.12, duration: 0.36), SKAction.fadeAlpha(to: 0.92, duration: 0.36)]),
+            SKAction.group([SKAction.scale(to: 0.94, duration: 0.36), SKAction.fadeAlpha(to: 0.48, duration: 0.36)])
+        ])))
+        self.enrageAura = aura
+    }
+
     @discardableResult
     func takeDamage(_ amount: Int) -> Bool {
         health = max(0, health - amount)
+        let restoreBlend: CGFloat = isEnraged ? 0.24 : 0.0
         sprite.run(SKAction.sequence([
-            SKAction.colorize(with: UIColor(red: 1.0, green: 0.50, blue: 0.10, alpha: 1.0), colorBlendFactor: 0.58, duration: 0.04),
-            SKAction.colorize(withColorBlendFactor: 0.0, duration: 0.08)
+            SKAction.colorize(with: UIColor(red: 1.0, green: 0.55, blue: 0.14, alpha: 1.0), colorBlendFactor: 0.62, duration: 0.04),
+            SKAction.colorize(with: UIColor(red: 1.0, green: 0.26, blue: 0.04, alpha: 1.0), colorBlendFactor: restoreBlend, duration: 0.08)
         ]), withKey: "bossFlash")
         return health <= 0
     }
@@ -319,20 +371,26 @@ final class IsoBossNode: SKNode {
         isChargingHeavy = true
         heavyChargeElapsed = 0
 
-        let orb = SKShapeNode(circleOfRadius: 9)
-        orb.fillColor = UIColor(red: 1.0, green: 0.80, blue: 0.20, alpha: 0.96)
-        orb.strokeColor = UIColor(red: 0.94, green: 0.34, blue: 0.0, alpha: 1.0)
-        orb.lineWidth = 3.5
-        orb.glowWidth = 12
+        let orb = SKShapeNode(circleOfRadius: isEnraged ? 12 : 9)
+        orb.fillColor = isEnraged
+            ? UIColor(red: 1.0, green: 0.36, blue: 0.06, alpha: 1.0)
+            : UIColor(red: 1.0, green: 0.80, blue: 0.20, alpha: 0.96)
+        orb.strokeColor = isEnraged
+            ? UIColor(red: 1.0, green: 0.86, blue: 0.24, alpha: 1.0)
+            : UIColor(red: 0.94, green: 0.34, blue: 0.0, alpha: 1.0)
+        orb.lineWidth = isEnraged ? 4.2 : 3.5
         orb.zPosition = 3600
         orb.position = mainCannonMuzzleWorldPos
         fxLayer.addChild(orb)
-        orb.run(SKAction.scale(to: 2.6, duration: config.heavyChargeDuration))
+        let chargeDur = isEnraged ? (config.heavyChargeDuration * 0.85) : config.heavyChargeDuration
+        orb.run(SKAction.scale(to: isEnraged ? 3.1 : 2.6, duration: chargeDur))
         self.chargeOrb = orb
 
         let line = SKShapeNode()
-        line.strokeColor = UIColor(red: 1.0, green: 0.28, blue: 0.05, alpha: 0.62)
-        line.lineWidth = 3.2
+        line.strokeColor = isEnraged
+            ? UIColor(red: 1.0, green: 0.16, blue: 0.02, alpha: 0.82)
+            : UIColor(red: 1.0, green: 0.28, blue: 0.05, alpha: 0.62)
+        line.lineWidth = isEnraged ? 4.2 : 3.2
         line.zPosition = 3550
         fxLayer.addChild(line)
         self.aimSightLine = line

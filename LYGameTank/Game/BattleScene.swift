@@ -478,8 +478,10 @@ final class BattleScene: SKScene, SKPhysicsContactDelegate {
         if let lockPt = lockedPos {
             lockReticleNode?.isHidden = false
             lockReticleNode?.position = CGPoint(x: lockPt.x, y: lockPt.y - 16)
+            player.setVisualFacingAngle(player.turretAngle)
         } else {
             lockReticleNode?.isHidden = true
+            player.setVisualFacingAngle(isFiringHeld ? player.turretAngle : player.hullAngle)
         }
 
         if isFiringHeld && player.fireTimer <= 0 {
@@ -535,8 +537,8 @@ final class BattleScene: SKScene, SKPhysicsContactDelegate {
             spawnPlayerShell(angle: aim, muzzle: muzzle, speed: player.bulletSpeed, damage: player.bulletDamage, tier: 1, piercesBrick: false)
         case 2:
             let spreadRad: CGFloat = 14.0 * .pi / 180.0
-            let centerDmg = Int(Double(player.bulletDamage) * 1.15)
-            let sideDmg = Int(Double(player.bulletDamage) * 0.90)
+            let centerDmg = Int(Double(player.bulletDamage) * 1.25)
+            let sideDmg = Int(Double(player.bulletDamage) * 1.08)
             spawnPlayerShell(angle: aim, muzzle: muzzle, speed: player.bulletSpeed * 1.04, damage: centerDmg, tier: 2, piercesBrick: false)
             spawnPlayerShell(angle: aim - spreadRad, muzzle: muzzle, speed: player.bulletSpeed, damage: sideDmg, tier: 2, piercesBrick: false)
             spawnPlayerShell(angle: aim + spreadRad, muzzle: muzzle, speed: player.bulletSpeed, damage: sideDmg, tier: 2, piercesBrick: false)
@@ -896,27 +898,47 @@ final class BattleScene: SKScene, SKPhysicsContactDelegate {
         }
 
         let hpFrac = boss.healthFraction
+
+        // Activate Boss Enrage Phase when HP drops below 40%
+        if !boss.isEnraged && hpFrac < 0.40 && boss.health > 0 {
+            boss.activateEnrageMode()
+            triggerCameraShake(intensity: 16, duration: 0.65)
+            SoundEngine.shared.play(.bossWarning, volume: 0.96)
+            EffectsFactory.spawnFloatingText(
+                "BOSS ENRAGED!",
+                at: CGPoint(x: boss.position.x, y: boss.position.y + 92),
+                color: UIColor(red: 1.0, green: 0.30, blue: 0.08, alpha: 1.0),
+                in: fxLayer
+            )
+            EffectsFactory.spawnMuzzleFlash(at: boss.mainCannonMuzzleWorldPos, aimAngle: boss.headingAngle, in: fxLayer, scale: 2.2, cullRect: cull)
+            Task { @MainActor in
+                HapticManager.shared.bossWarning()
+                self.hudState?.isBossEnraged = true
+            }
+        }
+
         if hpFrac < 0.65 {
             boss.damageSmokeTimer -= dt
-            let interval: TimeInterval = hpFrac < 0.35 ? 0.18 : 0.34
+            let interval: TimeInterval = boss.isEnraged ? 0.14 : (hpFrac < 0.35 ? 0.18 : 0.34)
             if boss.damageSmokeTimer <= 0 {
                 boss.damageSmokeTimer = interval
                 let ox = CGFloat.random(in: -70...70)
                 let oy = CGFloat.random(in: -44...52)
                 let pt = CGPoint(x: boss.position.x + ox, y: boss.position.y + oy)
                 EffectsFactory.spawnSparks(at: pt, in: fxLayer, cullRect: cull)
-                if hpFrac < 0.35 {
+                if hpFrac < 0.40 {
                     EffectsFactory.spawnDamageSmoke(at: pt, in: fxLayer, cullRect: cull)
                 }
             }
         }
 
+        let effectiveChargeDur = boss.isEnraged ? (boss.config.heavyChargeDuration * 0.85) : boss.config.heavyChargeDuration
         if boss.isChargingHeavy {
             boss.heavyChargeElapsed += dt
             if let player = playerTank {
                 boss.updateHeavyAimLine(targetPoint: player.position)
             }
-            if boss.heavyChargeElapsed >= boss.config.heavyChargeDuration {
+            if boss.heavyChargeElapsed >= effectiveChargeDur {
                 fireBossHeavyCannon(boss)
             }
             return
@@ -925,22 +947,25 @@ final class BattleScene: SKScene, SKPhysicsContactDelegate {
         boss.spreadTimer -= dt
         boss.heavyTimer -= dt
 
+        // Enrage Phase cuts main cannon & twin-turret spread cooldowns by 20%
+        let cooldownFactor: Double = boss.isEnraged ? 0.80 : 1.0
+
         if boss.heavyTimer <= 0 {
             let target = playerTank?.position ?? stageData.roads.intersectionCenter.cgPoint
             boss.beginHeavyCharge(targetPoint: target, in: fxLayer)
-            SoundEngine.shared.play(.bossCharge, volume: 0.88)
-            boss.heavyTimer = boss.config.heavyCooldown
+            SoundEngine.shared.play(.bossCharge, volume: 0.90)
+            boss.heavyTimer = boss.config.heavyCooldown * cooldownFactor
             return
         }
 
         if boss.spreadTimer <= 0 {
             fireBossFanSpread(boss)
-            boss.spreadTimer = boss.config.spreadCooldown
+            boss.spreadTimer = boss.config.spreadCooldown * cooldownFactor
         }
     }
 
     private func fireBossFanSpread(_ boss: IsoBossNode) {
-        let speed: CGFloat = 460.0
+        let speed: CGFloat = boss.isEnraged ? 500.0 : 460.0
         let target = playerTank?.position ?? stageData.roads.intersectionCenter.cgPoint
         let aim = atan2(target.y - boss.position.y, target.x - boss.position.x)
 
@@ -950,6 +975,7 @@ final class BattleScene: SKScene, SKPhysicsContactDelegate {
             (boss.rightCannonMuzzleWorldPos, aim + 0.30)
         ]
 
+        let flashScale: CGFloat = boss.isEnraged ? 1.65 : 1.25
         for (muzzle, angle) in shots {
             let vel = CGVector(dx: cos(angle) * speed, dy: sin(angle) * speed)
             let shell = ProjectileNode(
@@ -961,7 +987,7 @@ final class BattleScene: SKScene, SKPhysicsContactDelegate {
             )
             actorLayer.addChild(shell)
             activeProjectiles.append(shell)
-            EffectsFactory.spawnMuzzleFlash(at: muzzle, aimAngle: angle, in: fxLayer, scale: 1.25, cullRect: activeCullRect)
+            EffectsFactory.spawnMuzzleFlash(at: muzzle, aimAngle: angle, in: fxLayer, scale: flashScale, cullRect: activeCullRect)
         }
         SoundEngine.shared.play(.enemyFire, volume: 0.82)
     }
@@ -971,7 +997,7 @@ final class BattleScene: SKScene, SKPhysicsContactDelegate {
         let origin = boss.mainCannonMuzzleWorldPos
         let target = playerTank?.position ?? stageData.roads.intersectionCenter.cgPoint
         let aim = atan2(target.y - origin.y, target.x - origin.x)
-        let heavySpeed: CGFloat = 580.0
+        let heavySpeed: CGFloat = boss.isEnraged ? 620.0 : 580.0
         let vel = CGVector(dx: cos(aim) * heavySpeed, dy: sin(aim) * heavySpeed)
 
         let heavyShell = ProjectileNode(
@@ -983,9 +1009,9 @@ final class BattleScene: SKScene, SKPhysicsContactDelegate {
         )
         actorLayer.addChild(heavyShell)
         activeProjectiles.append(heavyShell)
-        EffectsFactory.spawnMuzzleFlash(at: origin, aimAngle: aim, in: fxLayer, scale: 2.1, cullRect: activeCullRect)
-        triggerCameraShake(intensity: 10, duration: 0.28)
-        SoundEngine.shared.play(.explosionSmall, volume: 0.92)
+        EffectsFactory.spawnMuzzleFlash(at: origin, aimAngle: aim, in: fxLayer, scale: boss.isEnraged ? 2.55 : 2.1, cullRect: activeCullRect)
+        triggerCameraShake(intensity: boss.isEnraged ? 13 : 10, duration: 0.30)
+        SoundEngine.shared.play(.explosionSmall, volume: 0.94)
     }
 
     // MARK: - Dynamic 2.5D Y-Sorted Z-Order (Moving Entities Only — Static Obstacles Use Cached Z)

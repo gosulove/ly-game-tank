@@ -372,14 +372,24 @@ struct TacticalHUDView: View {
 
     private var bossHealthBar: some View {
         let ratio = max(0, min(1, CGFloat(hudState.bossHealth) / CGFloat(max(1, hudState.bossMaxHealth))))
+        let enraged = hudState.isBossEnraged
         return HStack(spacing: 8) {
             HStack(spacing: 4) {
-                Image(systemName: "exclamationmark.triangle.fill")
+                Image(systemName: enraged ? "flame.fill" : "exclamationmark.triangle.fill")
                     .font(.system(size: 11, weight: .bold))
-                    .foregroundColor(TacticalPalette.alertOrange)
+                    .foregroundColor(enraged ? TacticalPalette.fireRed : TacticalPalette.alertOrange)
                 Text(hudState.bossName)
                     .font(.system(size: isRegularLayout ? 12 : 10, weight: .black, design: .monospaced))
                     .foregroundColor(TacticalPalette.hudCream)
+                if enraged {
+                    Text("ENRAGED")
+                        .font(.system(size: isRegularLayout ? 9.5 : 8, weight: .black, design: .monospaced))
+                        .foregroundColor(.white)
+                        .padding(.horizontal, 5)
+                        .padding(.vertical, 1.5)
+                        .background(TacticalPalette.fireRed)
+                        .cornerRadius(3)
+                }
             }
 
             GeometryReader { geo in
@@ -389,7 +399,9 @@ struct TacticalHUDView: View {
                     RoundedRectangle(cornerRadius: 4)
                         .fill(
                             LinearGradient(
-                                colors: [TacticalPalette.fireRed, TacticalPalette.alertOrange, Color.orange],
+                                colors: enraged
+                                    ? [Color(red: 1.0, green: 0.14, blue: 0.06), TacticalPalette.fireRed, TacticalPalette.alertOrange]
+                                    : [TacticalPalette.fireRed, TacticalPalette.alertOrange, Color.orange],
                                 startPoint: .leading,
                                 endPoint: .trailing
                             )
@@ -398,24 +410,24 @@ struct TacticalHUDView: View {
                 }
                 .overlay(
                     RoundedRectangle(cornerRadius: 4)
-                        .strokeBorder(TacticalPalette.alertOrange, lineWidth: 1.2)
+                        .strokeBorder(enraged ? TacticalPalette.fireRed : TacticalPalette.alertOrange, lineWidth: enraged ? 1.5 : 1.2)
                 )
             }
             .frame(height: 11)
 
             Text("\(Int(ratio * 100))%")
                 .font(.system(size: 10, weight: .black, design: .monospaced))
-                .foregroundColor(TacticalPalette.alertOrange)
+                .foregroundColor(enraged ? Color(red: 1.0, green: 0.36, blue: 0.18) : TacticalPalette.alertOrange)
                 .frame(width: 34, alignment: .trailing)
         }
         .padding(.horizontal, 12)
         .padding(.vertical, 6)
         .background(
             RoundedRectangle(cornerRadius: 8)
-                .fill(Color(red: 42 / 255, green: 16 / 255, blue: 12 / 255).opacity(0.94))
+                .fill(enraged ? Color(red: 66 / 255, green: 14 / 255, blue: 10 / 255).opacity(0.96) : Color(red: 42 / 255, green: 16 / 255, blue: 12 / 255).opacity(0.94))
                 .overlay(
                     RoundedRectangle(cornerRadius: 8)
-                        .strokeBorder(TacticalPalette.alertOrange.opacity(0.9), lineWidth: 1.4)
+                        .strokeBorder(enraged ? TacticalPalette.fireRed : TacticalPalette.alertOrange.opacity(0.9), lineWidth: enraged ? 1.8 : 1.4)
                 )
         )
     }

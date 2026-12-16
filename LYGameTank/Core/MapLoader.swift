@@ -221,7 +221,7 @@ final class MapLoader {
                 enemies: EnemySetConfig(
                     scout: EnemyUnitConfig(
                         asset: "enemy_scout",
-                        maxHealth: 46,
+                        maxHealth: 82,
                         moveSpeed: 188,
                         fireCooldown: 1.75,
                         bulletSpeed: 490,
@@ -230,7 +230,7 @@ final class MapLoader {
                     ),
                     medium: EnemyUnitConfig(
                         asset: "enemy_medium",
-                        maxHealth: 98,
+                        maxHealth: 220,
                         moveSpeed: 134,
                         fireCooldown: 2.05,
                         bulletSpeed: 470,
@@ -242,7 +242,7 @@ final class MapLoader {
             bossConfig: BossStageConfig(
                 name: "IRON BEHEMOTH",
                 asset: "boss_iron_behemoth",
-                maxHealth: 1000,
+                maxHealth: 3000,
                 moveSpeed: 95,
                 spreadCooldown: 2.25,
                 heavyChargeDuration: 1.35,

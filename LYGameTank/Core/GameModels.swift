@@ -265,9 +265,10 @@ final class GameHUDState: ObservableObject {
     @Published var bossCountdown: Double = 45.0
     @Published var isBossWarningActive: Bool = false
     @Published var isBossActive: Bool = false
+    @Published var isBossEnraged: Bool = false
     @Published var bossName: String = "IRON BEHEMOTH"
-    @Published var bossHealth: Int = 1000
-    @Published var bossMaxHealth: Int = 1000
+    @Published var bossHealth: Int = 3000
+    @Published var bossMaxHealth: Int = 3000
 
     @Published var enemiesDestroyed: Int = 0
     @Published var elapsedSeconds: Double = 0.0
@@ -314,6 +315,7 @@ final class GameHUDState: ObservableObject {
         bossCountdown = stage.bossTriggerSeconds
         isBossWarningActive = false
         isBossActive = false
+        isBossEnraged = false
         bossName = stage.bossConfig.name
         bossHealth = stage.bossConfig.maxHealth
         bossMaxHealth = stage.bossConfig.maxHealth
