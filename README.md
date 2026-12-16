@@ -44,8 +44,9 @@ Direction suffixes `_00` through `_15` step clockwise in 22.5° increments start
 | `enemy_scout_00`..`15` | `84×84` | Red-and-black camo fast recon light tank |
 | `enemy_medium_00`..`15` | `94×94` | Heavy armored olive-steel medium tank |
 | `boss_iron_behemoth_00`..`15` | `172×172` | Stage 1 Boss multi-turret dreadnought |
-| `item_hp_kit` | `56×56` | Glowing 3D green medical armor repair & max-HP upgrade crate |
-| `item_bomb_crate` | `56×56` | Glowing 3D alert-orange tactical bomb crate |
+| `item_hp_kit` | `84×84` | Glowing 3D green medical armor repair & max-HP upgrade crate |
+| `item_bomb_crate` | `84×84` | Glowing 3D alert-orange tactical bomb crate |
+| `item_weapon_power` | `84×84` | Glowing blue-gold plasma power core (upgrades weapon LV.1 → LV.2 3-Way → LV.3 5-Way Heavy Brick-Piercing) |
 
 ### 2. `GameAssets/Tiles/` — 2.5D Isometric Urban Props & Explosions
 

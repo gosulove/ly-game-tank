@@ -36,18 +36,8 @@ struct BossWarningBannerView: View {
                 endPoint: .trailing
             )
         )
-        .overlay(
-            Rectangle()
-                .frame(height: 2.5)
-                .foregroundColor(Color.yellow),
-            alignment: .top
-        )
-        .overlay(
-            Rectangle()
-                .frame(height: 2.5)
-                .foregroundColor(Color.yellow),
-            alignment: .bottom
-        )
+        .overlay(Rectangle().frame(height: 2.5).foregroundColor(Color.yellow), alignment: .top)
+        .overlay(Rectangle().frame(height: 2.5).foregroundColor(Color.yellow), alignment: .bottom)
         .onAppear {
             withAnimation(.easeInOut(duration: 0.35).repeatForever(autoreverses: true)) {
                 pulse = true
@@ -56,7 +46,7 @@ struct BossWarningBannerView: View {
     }
 }
 
-// MARK: - Victory / Defeat / Pause Tactical Modal
+// MARK: - Victory (Green Military Medal) / Defeat / Pause Overlays
 
 struct MissionOverlayView: View {
     @ObservedObject var hudState: GameHUDState
@@ -69,10 +59,11 @@ struct MissionOverlayView: View {
             EmptyView()
         case .paused:
             modalCard(
+                badgeIcon: "pause.circle.fill",
+                badgeColor: TacticalPalette.desertSand,
                 title: "MISSION PAUSED",
                 subtitle: "TACTICAL OPERATIONS ON STANDBY",
                 accentColor: TacticalPalette.desertSand,
-                showStats: true,
                 primaryTitle: "RESUME",
                 primaryAction: onResume,
                 secondaryTitle: "RESTART",
@@ -80,10 +71,11 @@ struct MissionOverlayView: View {
             )
         case .victory:
             modalCard(
+                badgeIcon: "medal.fill",
+                badgeColor: Color(red: 244 / 255, green: 204 / 255, blue: 72 / 255),
                 title: "MISSION ACCOMPLISHED",
                 subtitle: "IRON BEHEMOTH NEUTRALIZED",
                 accentColor: TacticalPalette.medGreen,
-                showStats: true,
                 primaryTitle: "PLAY AGAIN",
                 primaryAction: onRestart,
                 secondaryTitle: nil,
@@ -91,10 +83,11 @@ struct MissionOverlayView: View {
             )
         case .defeat(let reason):
             modalCard(
+                badgeIcon: "xmark.shield.fill",
+                badgeColor: TacticalPalette.fireRed,
                 title: "MISSION FAILED",
                 subtitle: reason,
                 accentColor: TacticalPalette.fireRed,
-                showStats: true,
                 primaryTitle: "RETRY",
                 primaryAction: onRestart,
                 secondaryTitle: nil,
@@ -104,47 +97,61 @@ struct MissionOverlayView: View {
     }
 
     private func modalCard(
+        badgeIcon: String,
+        badgeColor: Color,
         title: String,
         subtitle: String,
         accentColor: Color,
-        showStats: Bool,
         primaryTitle: String,
         primaryAction: @escaping () -> Void,
         secondaryTitle: String?,
         secondaryAction: (() -> Void)?
     ) -> some View {
-        ZStack {
-            Color.black.opacity(0.72)
+        let hqPct = Int((Double(hudState.hqHealth) / Double(max(1, hudState.hqMaxHealth))) * 100.0)
+
+        return ZStack {
+            Color.black.opacity(0.74)
                 .ignoresSafeArea()
 
-            VStack(spacing: 16) {
-                VStack(spacing: 6) {
+            VStack(spacing: 15) {
+                // Military Honor Medal / Status Emblem
+                ZStack {
+                    Circle()
+                        .fill(accentColor.opacity(0.22))
+                        .frame(width: 68, height: 68)
+                        .overlay(Circle().strokeBorder(accentColor, lineWidth: 2.2))
+                    Image(systemName: badgeIcon)
+                        .font(.system(size: 32, weight: .black))
+                        .foregroundColor(badgeColor)
+                }
+
+                VStack(spacing: 5) {
                     Text(title)
-                        .font(.system(size: 22, weight: .black, design: .monospaced))
+                        .font(.system(size: 21, weight: .black, design: .monospaced))
                         .foregroundColor(accentColor)
                         .multilineTextAlignment(.center)
-                        .tracking(1.2)
+                        .tracking(1.1)
 
                     Text(subtitle)
-                        .font(.system(size: 12, weight: .bold, design: .monospaced))
-                        .foregroundColor(TacticalPalette.hudCream.opacity(0.9))
+                        .font(.system(size: 11.5, weight: .bold, design: .monospaced))
+                        .foregroundColor(TacticalPalette.hudCream.opacity(0.92))
                         .tracking(1.0)
                 }
 
-                if showStats {
-                    VStack(spacing: 8) {
-                        statRow(label: "FINAL SCORE", value: hudState.formattedScore)
-                        statRow(label: "HOSTILES DESTROYED", value: "\(hudState.enemiesDestroyed)")
-                        statRow(label: "MISSION TIME", value: hudState.formattedElapsedTime)
-                    }
-                    .padding(12)
-                    .background(Color.black.opacity(0.45))
-                    .cornerRadius(8)
-                    .overlay(
-                        RoundedRectangle(cornerRadius: 8)
-                            .strokeBorder(TacticalPalette.steelBorder.opacity(0.7), lineWidth: 1)
-                    )
+                VStack(spacing: 7) {
+                    statRow(label: "FINAL SCORE", value: hudState.formattedScore)
+                    statRow(label: "HOSTILES DESTROYED", value: "\(hudState.enemiesDestroyed)")
+                    statRow(label: "WEAPON TIER", value: "WPN LV.\(hudState.weaponLevel)")
+                    statRow(label: "HQ INTEGRITY", value: "\(hqPct)%")
+                    statRow(label: "MISSION TIME", value: hudState.formattedElapsedTime)
                 }
+                .padding(12)
+                .background(Color.black.opacity(0.48))
+                .cornerRadius(8)
+                .overlay(
+                    RoundedRectangle(cornerRadius: 8)
+                        .strokeBorder(accentColor.opacity(0.45), lineWidth: 1)
+                )
 
                 VStack(spacing: 10) {
                     Button(action: primaryAction) {
@@ -156,7 +163,7 @@ struct MissionOverlayView: View {
                             .padding(.vertical, 13)
                             .background(
                                 LinearGradient(
-                                    colors: [accentColor, accentColor.opacity(0.75)],
+                                    colors: [accentColor, accentColor.opacity(0.76)],
                                     startPoint: .top,
                                     endPoint: .bottom
                                 )
@@ -164,7 +171,7 @@ struct MissionOverlayView: View {
                             .cornerRadius(8)
                             .overlay(
                                 RoundedRectangle(cornerRadius: 8)
-                                    .strokeBorder(Color.white.opacity(0.4), lineWidth: 1.2)
+                                    .strokeBorder(Color.white.opacity(0.45), lineWidth: 1.2)
                             )
                     }
                     .buttonStyle(.plain)
@@ -189,22 +196,13 @@ struct MissionOverlayView: View {
                 }
             }
             .padding(22)
-            .frame(maxWidth: 340)
-            .background(
-                RoundedRectangle(cornerRadius: 14)
-                    .fill(
-                        LinearGradient(
-                            colors: [TacticalPalette.armorSteel, TacticalPalette.steelDeep],
-                            startPoint: .top,
-                            endPoint: .bottom
-                        )
-                    )
-                    .overlay(
-                        RoundedRectangle(cornerRadius: 14)
-                            .strokeBorder(accentColor.opacity(0.85), lineWidth: 2)
-                    )
+            .frame(maxWidth: 350)
+            .background(RivetedArmorBackground(cornerRadius: 16))
+            .overlay(
+                RoundedRectangle(cornerRadius: 16)
+                    .strokeBorder(accentColor.opacity(0.88), lineWidth: 2)
             )
-            .shadow(color: .black.opacity(0.75), radius: 22, x: 0, y: 12)
+            .shadow(color: .black.opacity(0.78), radius: 24, x: 0, y: 12)
             .padding(.horizontal, 24)
         }
     }
@@ -216,7 +214,7 @@ struct MissionOverlayView: View {
                 .foregroundColor(TacticalPalette.desertSand)
             Spacer()
             Text(value)
-                .font(.system(size: 14, weight: .black, design: .monospaced))
+                .font(.system(size: 13.5, weight: .black, design: .monospaced))
                 .foregroundColor(TacticalPalette.hudCream)
         }
     }

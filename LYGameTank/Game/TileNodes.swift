@@ -42,35 +42,25 @@ enum IsometricEnvironmentBuilder {
         groundLayer.addChild(borderRect)
 
         // Two-lane weathered asphalt urban roads aligned strictly to ±30° isometric axes
+        let plazaCenter = stage.roads.intersectionCenter.cgPoint
         for seg in stage.roads.segments {
             addAsphaltRoadSegment(
                 from: CGPoint(x: seg.startX, y: seg.startY),
                 to: CGPoint(x: seg.endX, y: seg.endY),
                 width: CGFloat(seg.width),
+                intersectionCenter: plazaCenter,
                 into: groundLayer
             )
         }
 
-        // Central asphalt crossroads plaza diamond (aligned strictly to ±30° axes)
-        let plazaCenter = stage.roads.intersectionCenter.cgPoint
-        let plazaW = CGFloat(stage.roads.laneWidth) * 1.48
-        let plazaPath = CGMutablePath()
-        let dx = plazaW * 0.866
-        let dy = plazaW * 0.5
-        plazaPath.move(to: CGPoint(x: plazaCenter.x, y: plazaCenter.y + dy * 1.35))
-        plazaPath.addLine(to: CGPoint(x: plazaCenter.x + dx * 1.35, y: plazaCenter.y))
-        plazaPath.addLine(to: CGPoint(x: plazaCenter.x, y: plazaCenter.y - dy * 1.35))
-        plazaPath.addLine(to: CGPoint(x: plazaCenter.x - dx * 1.35, y: plazaCenter.y))
-        plazaPath.closeSubpath()
+        // Exact geometric intersection parallelogram joining Avenue A (+30°) & Avenue B (-30°) cleanly (zero black hexagon!)
+        addCleanCrossroadsIntersection(
+            center: plazaCenter,
+            laneWidth: CGFloat(stage.roads.laneWidth),
+            into: groundLayer
+        )
 
-        let plaza = SKShapeNode(path: plazaPath)
-        plaza.fillColor = UIColor(red: 0.21, green: 0.22, blue: 0.23, alpha: 1.0)
-        plaza.strokeColor = UIColor(red: 0.38, green: 0.36, blue: 0.33, alpha: 0.85)
-        plaza.lineWidth = 4
-        plaza.zPosition = 18
-        groundLayer.addChild(plaza)
-
-        // 4 White Zebra Crosswalks aligned strictly at ±30°
+        // 4 Crisp White Parallel Zebra Crosswalks + Stop Bars outside intersection box
         for cw in stage.roads.crosswalks {
             addZebraCrosswalk(
                 at: CGPoint(x: cw.x, y: cw.y),
@@ -86,7 +76,7 @@ enum IsometricEnvironmentBuilder {
         // Scorched blast craters
         let craterTex = AssetManager.shared.tileTexture(named: "prop_crater", fallbackSize: CGSize(width: 128, height: 128))
         for crater in stage.craters {
-            let sz = 118.0 * CGFloat(crater.scale)
+            let sz = 116.0 * CGFloat(crater.scale)
             let node = SKSpriteNode(texture: craterTex, size: CGSize(width: sz, height: sz))
             node.position = CGPoint(x: crater.x, y: crater.y)
             node.zPosition = 46
@@ -105,7 +95,60 @@ enum IsometricEnvironmentBuilder {
         }
     }
 
-    private static func addAsphaltRoadSegment(from a: CGPoint, to b: CGPoint, width: CGFloat, into layer: SKNode) {
+    private static func addCleanCrossroadsIntersection(center: CGPoint, laneWidth: CGFloat, into layer: SKNode) {
+        // Exact ±30° isometric unit vectors
+        let eAx: CGFloat = 0.8660254
+        let eAy: CGFloat = 0.5
+        let eBx: CGFloat = -0.8660254
+        let eBy: CGFloat = 0.5
+
+        // Half-length along each axis so parallelogram edges align flush with the two 178pt-wide road edges:
+        // halfAxis = (laneWidth / 2) / sin(60°)
+        let halfAxis = (laneWidth * 0.5) / 0.8660254
+        let curbHalf = ((laneWidth + 22) * 0.5) / 0.8660254
+
+        func makeDiamond(h: CGFloat) -> CGPath {
+            let p = CGMutablePath()
+            p.move(to: CGPoint(x: center.x - h * eAx - h * eBx, y: center.y - h * eAy - h * eBy))
+            p.addLine(to: CGPoint(x: center.x + h * eAx - h * eBx, y: center.y + h * eAy - h * eBy))
+            p.addLine(to: CGPoint(x: center.x + h * eAx + h * eBx, y: center.y + h * eAy + h * eBy))
+            p.addLine(to: CGPoint(x: center.x - h * eAx + h * eBx, y: center.y - h * eAy + h * eBy))
+            p.closeSubpath()
+            return p
+        }
+
+        // Clean gray concrete sidewalk corner curb aprons at all 4 corners
+        let curbPatch = SKShapeNode(path: makeDiamond(h: curbHalf))
+        curbPatch.fillColor = UIColor(red: 0.50, green: 0.48, blue: 0.44, alpha: 1.0)
+        curbPatch.strokeColor = UIColor(red: 0.22, green: 0.22, blue: 0.21, alpha: 0.9)
+        curbPatch.lineWidth = 2.0
+        curbPatch.zPosition = 16
+        layer.addChild(curbPatch)
+
+        // Seamless weathered asphalt center box (covers curb seams cleanly, no dark rim!)
+        let asphaltBox = SKShapeNode(path: makeDiamond(h: halfAxis + 1.5))
+        asphaltBox.fillColor = UIColor(red: 0.23, green: 0.24, blue: 0.25, alpha: 1.0)
+        asphaltBox.strokeColor = .clear
+        asphaltBox.zPosition = 20
+        layer.addChild(asphaltBox)
+
+        // Subtle manhole cover & faint tire wear center mark
+        let manhole = SKShapeNode(ellipseOf: CGSize(width: 24, height: 15))
+        manhole.position = center
+        manhole.fillColor = UIColor(red: 0.17, green: 0.18, blue: 0.19, alpha: 0.9)
+        manhole.strokeColor = UIColor(red: 0.34, green: 0.35, blue: 0.36, alpha: 0.8)
+        manhole.lineWidth = 1.6
+        manhole.zPosition = 21
+        layer.addChild(manhole)
+    }
+
+    private static func addAsphaltRoadSegment(
+        from a: CGPoint,
+        to b: CGPoint,
+        width: CGFloat,
+        intersectionCenter: CGPoint,
+        into layer: SKNode
+    ) {
         let dx = b.x - a.x
         let dy = b.y - a.y
         let length = hypot(dx, dy)
@@ -117,52 +160,61 @@ enum IsometricEnvironmentBuilder {
         container.zRotation = angle
         container.zPosition = 14
 
-        // Raised concrete curb stone edge + cast curb shadow
-        let curbShadow = SKShapeNode(rectOf: CGSize(width: length, height: width + 22))
-        curbShadow.position = CGPoint(x: 0, y: -4)
-        curbShadow.fillColor = UIColor(white: 0.0, alpha: 0.28)
+        // Gray concrete raised sidewalk curb shoulders
+        let curbShadow = SKShapeNode(rectOf: CGSize(width: length, height: width + 24))
+        curbShadow.position = CGPoint(x: 0, y: -3)
+        curbShadow.fillColor = UIColor(white: 0.0, alpha: 0.26)
         curbShadow.strokeColor = .clear
         container.addChild(curbShadow)
 
-        let curb = SKShapeNode(rectOf: CGSize(width: length, height: width + 18))
-        curb.fillColor = UIColor(red: 0.46, green: 0.44, blue: 0.39, alpha: 1.0)
-        curb.strokeColor = UIColor(red: 0.16, green: 0.16, blue: 0.16, alpha: 0.95)
-        curb.lineWidth = 2.5
+        let curb = SKShapeNode(rectOf: CGSize(width: length, height: width + 22))
+        curb.fillColor = UIColor(red: 0.50, green: 0.48, blue: 0.44, alpha: 1.0)
+        curb.strokeColor = UIColor(red: 0.18, green: 0.18, blue: 0.18, alpha: 0.95)
+        curb.lineWidth = 2.2
         container.addChild(curb)
 
-        // Weathered dark urban asphalt surface
+        // Weathered urban asphalt driving lanes (consistent tone matching intersection box!)
         let asphalt = SKShapeNode(rectOf: CGSize(width: length, height: width))
-        asphalt.fillColor = UIColor(red: 0.21, green: 0.22, blue: 0.23, alpha: 1.0)
+        asphalt.fillColor = UIColor(red: 0.23, green: 0.24, blue: 0.25, alpha: 1.0)
         asphalt.strokeColor = .clear
         container.addChild(asphalt)
 
-        // Subtle dark tire wear ruts & asphalt grime patches along lanes
+        // Subtle dark tire wear tracks along both lanes
         for laneY in [-width * 0.24, width * 0.24] {
-            let rut = SKShapeNode(rectOf: CGSize(width: length, height: width * 0.18))
+            let rut = SKShapeNode(rectOf: CGSize(width: length, height: width * 0.17))
             rut.position = CGPoint(x: 0, y: laneY)
-            rut.fillColor = UIColor(red: 0.14, green: 0.15, blue: 0.16, alpha: 0.42)
+            rut.fillColor = UIColor(red: 0.17, green: 0.18, blue: 0.19, alpha: 0.40)
             rut.strokeColor = .clear
             container.addChild(rut)
         }
 
-        // White shoulder lane markings
+        // Crisp outer white road shoulder stripes
         for side: CGFloat in [-1, 1] {
             let edge = SKShapeNode(rectOf: CGSize(width: length, height: 3.0))
             edge.position = CGPoint(x: 0, y: side * (width * 0.45))
-            edge.fillColor = UIColor(red: 0.90, green: 0.88, blue: 0.82, alpha: 0.45)
+            edge.fillColor = UIColor(red: 0.90, green: 0.88, blue: 0.82, alpha: 0.46)
             edge.strokeColor = .clear
             container.addChild(edge)
         }
 
-        // Dashed weathered yellow tactical center divider
-        let dashStep: CGFloat = 56
-        var cursor = -length * 0.47
-        while cursor < length * 0.47 {
-            let dash = SKShapeNode(rectOf: CGSize(width: 28, height: 4.5), cornerRadius: 1)
-            dash.position = CGPoint(x: cursor, y: 0)
-            dash.fillColor = UIColor(red: 0.92, green: 0.74, blue: 0.22, alpha: 0.78)
-            dash.strokeColor = .clear
-            container.addChild(dash)
+        // Double-yellow center road divider lines (skipping right through the intersection plaza!)
+        let cosA = cos(angle)
+        let sinA = sin(angle)
+        let dashStep: CGFloat = 46
+        var cursor = -length * 0.48
+        while cursor < length * 0.48 {
+            let worldX = mid.x + cursor * cosA
+            let worldY = mid.y + cursor * sinA
+            // Keep center intersection box free of yellow stripes
+            if hypot(worldX - intersectionCenter.x, worldY - intersectionCenter.y) > width * 1.15 {
+                for dyLine: CGFloat in [-3.5, 3.5] {
+                    let stripe = SKShapeNode(rectOf: CGSize(width: 38, height: 3.0), cornerRadius: 0.8)
+                    stripe.position = CGPoint(x: cursor, y: dyLine)
+                    stripe.fillColor = UIColor(red: 0.94, green: 0.76, blue: 0.22, alpha: 0.84)
+                    stripe.strokeColor = .clear
+                    container.addChild(stripe)
+                }
+            }
             cursor += dashStep
         }
 
@@ -173,17 +225,17 @@ enum IsometricEnvironmentBuilder {
         let holder = SKNode()
         holder.position = center
         holder.zRotation = angleDeg * .pi / 180.0
-        holder.zPosition = 24
+        holder.zPosition = 23
 
+        // Crisp parallel white zebra bars
         let stripeCount = 6
         let spacing = width / CGFloat(stripeCount)
         for i in 0..<stripeCount {
             let yOffset = -width * 0.5 + (CGFloat(i) + 0.5) * spacing
-            let stripe = SKShapeNode(rectOf: CGSize(width: 34, height: spacing * 0.52), cornerRadius: 1.5)
+            let stripe = SKShapeNode(rectOf: CGSize(width: 32, height: spacing * 0.50), cornerRadius: 1.5)
             stripe.position = CGPoint(x: 0, y: yOffset)
-            stripe.fillColor = UIColor(red: 0.92, green: 0.90, blue: 0.84, alpha: 0.84)
-            stripe.strokeColor = UIColor(white: 0.14, alpha: 0.35)
-            stripe.lineWidth = 1.0
+            stripe.fillColor = UIColor(red: 0.93, green: 0.91, blue: 0.86, alpha: 0.86)
+            stripe.strokeColor = .clear
             holder.addChild(stripe)
         }
         layer.addChild(holder)
@@ -457,7 +509,7 @@ final class DestructibleStructureNode: SKSpriteNode {
         self.maxHitPoints = initialHP
 
         let texName = (kind == .brickRuin) ? "prop_brick_ruin_full" : "prop_sandbag"
-        let size = (kind == .brickRuin) ? CGSize(width: 172, height: 172) : CGSize(width: 128, height: 128)
+        let size = (kind == .brickRuin) ? CGSize(width: 210, height: 210) : CGSize(width: 142, height: 142)
         let texture = AssetManager.shared.tileTexture(named: texName, fallbackSize: size)
         super.init(texture: texture, color: .clear, size: size)
 
@@ -465,9 +517,9 @@ final class DestructibleStructureNode: SKSpriteNode {
         self.zPosition = IsoAngleMath.dynamicZ(forY: position.y)
         self.name = (kind == .brickRuin) ? "brick_ruin" : "sandbag"
 
-        // Smooth circular ground-footprint collider so 1.6x enlarged tanks glide smoothly past edges
-        let hitRadius: CGFloat = (kind == .brickRuin) ? 50 : 35
-        let body = SKPhysicsBody(circleOfRadius: hitRadius, center: CGPoint(x: 0, y: -20))
+        // Smooth circular ground-footprint collider so tanks glide cleanly around architectural ruins & sandbags
+        let hitRadius: CGFloat = (kind == .brickRuin) ? 58 : 38
+        let body = SKPhysicsBody(circleOfRadius: hitRadius, center: CGPoint(x: 0, y: -24))
         body.isDynamic = false
         body.friction = 0
         body.restitution = 0
@@ -491,12 +543,12 @@ final class DestructibleStructureNode: SKSpriteNode {
         }
         if kind == .brickRuin {
             if hitPoints == 2 {
-                texture = AssetManager.shared.tileTexture(named: "prop_brick_ruin_damaged")
+                texture = AssetManager.shared.tileTexture(named: "prop_brick_ruin_damaged", fallbackSize: CGSize(width: 210, height: 210))
             } else if hitPoints == 1 {
-                texture = AssetManager.shared.tileTexture(named: "prop_brick_ruin_critical")
+                texture = AssetManager.shared.tileTexture(named: "prop_brick_ruin_critical", fallbackSize: CGSize(width: 210, height: 210))
             }
         } else {
-            alpha = max(0.72, CGFloat(hitPoints) / CGFloat(maxHitPoints))
+            alpha = max(0.74, CGFloat(hitPoints) / CGFloat(maxHitPoints))
         }
         run(SKAction.sequence([
             SKAction.colorize(with: .white, colorBlendFactor: 0.45, duration: 0.04),
@@ -509,8 +561,8 @@ final class DestructibleStructureNode: SKSpriteNode {
         isDestroyed = true
         physicsBody = nil
         if kind == .brickRuin {
-            texture = AssetManager.shared.tileTexture(named: "prop_rubble", fallbackSize: CGSize(width: 150, height: 150))
-            size = CGSize(width: 146, height: 146)
+            texture = AssetManager.shared.tileTexture(named: "prop_rubble", fallbackSize: CGSize(width: 164, height: 164))
+            size = CGSize(width: 164, height: 164)
             zPosition = 50
             alpha = 0.94
         } else {
@@ -572,14 +624,23 @@ final class IsoBushNode: SKSpriteNode {
     }
 }
 
-// MARK: - Allied Command HQ Fortress Bunker with Animated Rotating Radar Dish
+// MARK: - Hardened Allied Command HQ Fortress Bunker (250 HP, Rotating Radar, Invincibility Lock)
 
 final class CommandHQNode: SKSpriteNode {
+    private(set) var health: Int
+    let maxHealth: Int
     private(set) var isDestroyed: Bool = false
-    private let radarSpinner = SKNode()
+    var isInvincible: Bool = false
 
-    init(position: CGPoint) {
-        let size = CGSize(width: 204, height: 204)
+    private let radarSpinner = SKNode()
+    private let barWidth: CGFloat = 94
+    private var healthBarBG: SKShapeNode?
+    private var healthBarFill: SKShapeNode?
+
+    init(position: CGPoint, maxHealth: Int = 250) {
+        self.health = maxHealth
+        self.maxHealth = max(1, maxHealth)
+        let size = CGSize(width: 216, height: 216)
         let texture = AssetManager.shared.tileTexture(named: "prop_hq_bunker", fallbackSize: size)
         super.init(texture: texture, color: .clear, size: size)
 
@@ -588,27 +649,44 @@ final class CommandHQNode: SKSpriteNode {
         self.name = "hq_bunker"
 
         // Animated rooftop tactical radar scanner bar aligned onto the radar tower mast
-        radarSpinner.position = CGPoint(x: -36, y: 42)
+        radarSpinner.position = CGPoint(x: -36, y: 48)
         radarSpinner.zPosition = 6
-        let dish = SKShapeNode(rectOf: CGSize(width: 30, height: 6), cornerRadius: 2.5)
+        let dish = SKShapeNode(rectOf: CGSize(width: 32, height: 6.5), cornerRadius: 2.5)
         dish.fillColor = UIColor(red: 1.0, green: 0.78, blue: 0.22, alpha: 0.96)
         dish.strokeColor = UIColor(red: 0.12, green: 0.14, blue: 0.16, alpha: 1.0)
         dish.lineWidth = 1.5
         radarSpinner.addChild(dish)
 
         let pingRing = SKShapeNode(circleOfRadius: 8)
-        pingRing.strokeColor = UIColor(red: 0.30, green: 0.96, blue: 0.50, alpha: 0.75)
+        pingRing.strokeColor = UIColor(red: 0.30, green: 0.96, blue: 0.50, alpha: 0.78)
         pingRing.fillColor = .clear
         pingRing.lineWidth = 1.6
         radarSpinner.addChild(pingRing)
         pingRing.run(SKAction.repeatForever(SKAction.sequence([
-            SKAction.group([SKAction.scale(to: 3.0, duration: 1.4), SKAction.fadeOut(withDuration: 1.4)]),
+            SKAction.group([SKAction.scale(to: 3.1, duration: 1.4), SKAction.fadeOut(withDuration: 1.4)]),
             SKAction.group([SKAction.scale(to: 0.6, duration: 0), SKAction.fadeAlpha(to: 0.80, duration: 0)])
         ])))
         radarSpinner.run(SKAction.repeatForever(SKAction.rotate(byAngle: .pi * 2, duration: 2.4)))
         addChild(radarSpinner)
 
-        let body = SKPhysicsBody(circleOfRadius: 58, center: CGPoint(x: 0, y: -18))
+        // Overhead armored HQ Integrity bar (appears when damaged)
+        let bg = SKShapeNode(rectOf: CGSize(width: barWidth, height: 8), cornerRadius: 3)
+        bg.fillColor = UIColor(white: 0.06, alpha: 0.88)
+        bg.strokeColor = UIColor(red: 0.92, green: 0.76, blue: 0.26, alpha: 0.85)
+        bg.lineWidth = 1.2
+        bg.position = CGPoint(x: 0, y: size.height * 0.44)
+        bg.zPosition = 20
+        bg.isHidden = true
+        addChild(bg)
+        self.healthBarBG = bg
+
+        let fill = SKShapeNode(rectOf: CGSize(width: barWidth - 3, height: 5.0), cornerRadius: 2)
+        fill.fillColor = UIColor(red: 0.24, green: 0.84, blue: 0.42, alpha: 1.0)
+        fill.strokeColor = .clear
+        bg.addChild(fill)
+        self.healthBarFill = fill
+
+        let body = SKPhysicsBody(circleOfRadius: 62, center: CGPoint(x: 0, y: -20))
         body.isDynamic = false
         body.friction = 0
         body.restitution = 0
@@ -622,9 +700,41 @@ final class CommandHQNode: SKSpriteNode {
         fatalError("init(coder:) has not been implemented")
     }
 
+    /// Applies enemy shell damage; returns true ONLY when HQ integrity reaches 0.
+    @discardableResult
+    func takeDamage(_ amount: Int) -> Bool {
+        guard !isDestroyed, !isInvincible else { return false }
+        health = max(0, health - amount)
+
+        if let bg = healthBarBG, let fill = healthBarFill {
+            bg.isHidden = false
+            let ratio = max(0, CGFloat(health) / CGFloat(maxHealth))
+            fill.xScale = max(0.01, ratio)
+            fill.position.x = -(barWidth - 3) * (1.0 - ratio) * 0.5
+            if ratio < 0.35 {
+                fill.fillColor = UIColor(red: 0.94, green: 0.24, blue: 0.14, alpha: 1.0)
+            } else if ratio < 0.65 {
+                fill.fillColor = UIColor(red: 0.96, green: 0.64, blue: 0.12, alpha: 1.0)
+            }
+        }
+
+        run(SKAction.sequence([
+            SKAction.colorize(with: UIColor(red: 1.0, green: 0.42, blue: 0.12, alpha: 1.0), colorBlendFactor: 0.58, duration: 0.04),
+            SKAction.colorize(withColorBlendFactor: 0.0, duration: 0.09)
+        ]), withKey: "hqHit")
+
+        if health <= 0 {
+            markDestroyed()
+            return true
+        }
+        return false
+    }
+
     func markDestroyed() {
         guard !isDestroyed else { return }
         isDestroyed = true
+        health = 0
+        healthBarBG?.isHidden = true
         radarSpinner.removeAllActions()
         radarSpinner.isHidden = true
         texture = AssetManager.shared.tileTexture(named: "prop_hq_destroyed", fallbackSize: size)

@@ -100,18 +100,23 @@ struct TacticalHUDView: View {
     let onMuteToggle: () -> Void
 
     var body: some View {
-        VStack(spacing: 6) {
-            HStack(alignment: .center, spacing: isRegularLayout ? 16 : 8) {
-                leftTelemetryColumn
-                    .frame(maxWidth: .infinity, alignment: .leading)
+        VStack(spacing: 5) {
+            VStack(spacing: 5) {
+                HStack(alignment: .center, spacing: isRegularLayout ? 16 : 8) {
+                    leftTelemetryColumn
+                        .frame(maxWidth: .infinity, alignment: .leading)
 
-                centerBossAlertClock
-                    .frame(minWidth: isRegularLayout ? 176 : 108)
+                    centerBossAlertClock
+                        .frame(minWidth: isRegularLayout ? 176 : 104)
 
-                rightRadarAndActions
+                    rightRadarAndActions
+                }
+
+                // Compact HQ INTEGRITY defense status strip
+                hqIntegrityStrip
             }
-            .padding(.horizontal, isRegularLayout ? 16 : 12)
-            .padding(.vertical, isRegularLayout ? 10 : 8)
+            .padding(.horizontal, isRegularLayout ? 16 : 11)
+            .padding(.vertical, isRegularLayout ? 9 : 7)
             .background(RivetedArmorBackground(cornerRadius: 12))
 
             if hudState.isBossActive {
@@ -120,6 +125,59 @@ struct TacticalHUDView: View {
             }
         }
         .animation(.easeInOut(duration: 0.22), value: hudState.isBossActive)
+    }
+
+    // MARK: - HQ Integrity Warning Bar
+
+    private var hqIntegrityStrip: some View {
+        let ratio = max(0, min(1, CGFloat(hudState.hqHealth) / CGFloat(max(1, hudState.hqMaxHealth))))
+        let isAlert = hudState.hqUnderAttackFlash || ratio < 0.45
+        return HStack(spacing: 6) {
+            HStack(spacing: 3) {
+                Image(systemName: isAlert ? "exclamationmark.shield.fill" : "shield.lefthalf.filled")
+                    .font(.system(size: isRegularLayout ? 10 : 8.5, weight: .black))
+                Text("HQ INTEGRITY")
+                    .font(.system(size: isRegularLayout ? 9.5 : 8, weight: .black, design: .monospaced))
+                    .tracking(0.5)
+            }
+            .foregroundColor(isAlert ? Color(red: 1.0, green: 0.42, blue: 0.16) : TacticalPalette.desertSand)
+
+            GeometryReader { geo in
+                ZStack(alignment: .leading) {
+                    RoundedRectangle(cornerRadius: 2.5)
+                        .fill(Color.black.opacity(0.75))
+                    RoundedRectangle(cornerRadius: 2.5)
+                        .fill(
+                            LinearGradient(
+                                colors: ratio < 0.35
+                                    ? [TacticalPalette.fireRed, TacticalPalette.alertOrange]
+                                    : (ratio < 0.65
+                                        ? [TacticalPalette.alertOrange, Color.yellow]
+                                        : [Color(red: 0.78, green: 0.64, blue: 0.22), Color(red: 0.96, green: 0.82, blue: 0.34)]),
+                                startPoint: .leading,
+                                endPoint: .trailing
+                            )
+                        )
+                        .frame(width: max(2, geo.size.width * ratio))
+                }
+                .overlay(
+                    RoundedRectangle(cornerRadius: 2.5)
+                        .strokeBorder(isAlert ? TacticalPalette.fireRed : TacticalPalette.steelBorder.opacity(0.7), lineWidth: 1)
+                )
+            }
+            .frame(height: isRegularLayout ? 8 : 6.5)
+
+            Text("\(Int(ratio * 100))%")
+                .font(.system(size: isRegularLayout ? 9.5 : 8, weight: .black, design: .monospaced))
+                .foregroundColor(isAlert ? Color(red: 1.0, green: 0.42, blue: 0.16) : TacticalPalette.hudCream)
+                .frame(width: isRegularLayout ? 34 : 28, alignment: .trailing)
+        }
+        .padding(.horizontal, 6)
+        .padding(.vertical, 2.5)
+        .background(
+            RoundedRectangle(cornerRadius: 5)
+                .fill(isAlert ? Color(red: 84 / 255, green: 20 / 255, blue: 12 / 255).opacity(0.75) : Color.black.opacity(0.32))
+        )
     }
 
     // MARK: - Left Telemetry
@@ -179,7 +237,7 @@ struct TacticalHUDView: View {
                     )
                 }
                 .frame(height: isRegularLayout ? 11 : 9)
-                .frame(maxWidth: isRegularLayout ? 150 : 90)
+                .frame(maxWidth: isRegularLayout ? 150 : 86)
 
                 Text("\(hudState.armor)/\(hudState.maxArmor)")
                     .font(.system(size: isRegularLayout ? 10 : 8.5, weight: .bold, design: .monospaced))
@@ -187,19 +245,51 @@ struct TacticalHUDView: View {
                     .fixedSize()
             }
 
-            HStack(spacing: 4) {
-                Text("BOMBS")
-                    .font(.system(size: isRegularLayout ? 10 : 8.5, weight: .heavy, design: .monospaced))
-                    .foregroundColor(TacticalPalette.desertSand)
+            HStack(spacing: 6) {
                 HStack(spacing: 3) {
-                    ForEach(0..<hudState.maxBombs, id: \.self) { idx in
-                        Image(systemName: idx < hudState.bombs ? "flame.fill" : "flame")
-                            .font(.system(size: isRegularLayout ? 11 : 9, weight: .bold))
-                            .foregroundColor(idx < hudState.bombs ? TacticalPalette.alertOrange : Color.gray.opacity(0.35))
+                    Text("BOMBS")
+                        .font(.system(size: isRegularLayout ? 10 : 8, weight: .heavy, design: .monospaced))
+                        .foregroundColor(TacticalPalette.desertSand)
+                    HStack(spacing: 2.5) {
+                        ForEach(0..<hudState.maxBombs, id: \.self) { idx in
+                            Image(systemName: idx < hudState.bombs ? "flame.fill" : "flame")
+                                .font(.system(size: isRegularLayout ? 11 : 8.5, weight: .bold))
+                                .foregroundColor(idx < hudState.bombs ? TacticalPalette.alertOrange : Color.gray.opacity(0.35))
+                        }
                     }
                 }
+
+                // Weapon Power Evolution Badge (WPN LV.1 / LV.2 / LV.3)
+                weaponTierBadge
             }
         }
+    }
+
+    private var weaponTierBadge: some View {
+        let isMax = hudState.weaponLevel >= 3
+        let isMid = hudState.weaponLevel == 2
+        let bgCol: Color = isMax
+            ? Color(red: 18 / 255, green: 84 / 255, blue: 122 / 255)
+            : (isMid ? Color(red: 112 / 255, green: 68 / 255, blue: 16 / 255) : TacticalPalette.steelDeep)
+        let borderCol: Color = isMax
+            ? Color(red: 76 / 255, green: 214 / 255, blue: 255 / 255)
+            : (isMid ? Color(red: 255 / 255, green: 196 / 255, blue: 62 / 255) : TacticalPalette.steelBorder)
+        let textCol: Color = isMax
+            ? Color(red: 186 / 255, green: 244 / 255, blue: 255 / 255)
+            : (isMid ? Color(red: 255 / 255, green: 222 / 255, blue: 120 / 255) : TacticalPalette.hudCream)
+
+        return HStack(spacing: 2.5) {
+            Image(systemName: isMax ? "bolt.fill" : (isMid ? "sparkles" : "scope"))
+                .font(.system(size: isRegularLayout ? 9.5 : 7.5, weight: .black))
+            Text("WPN LV.\(hudState.weaponLevel)")
+                .font(.system(size: isRegularLayout ? 9.5 : 7.8, weight: .black, design: .monospaced))
+        }
+        .foregroundColor(textCol)
+        .padding(.horizontal, isRegularLayout ? 6 : 4.5)
+        .padding(.vertical, 2)
+        .background(bgCol)
+        .cornerRadius(4)
+        .overlay(RoundedRectangle(cornerRadius: 4).strokeBorder(borderCol, lineWidth: 1.0))
     }
 
     private func armorBarColors(ratio: CGFloat, overcharged: Bool) -> [Color] {

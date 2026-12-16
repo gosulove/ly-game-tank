@@ -147,6 +147,11 @@ final class AssetManager {
             } else if name == "item_bomb_crate" {
                 UIColor(red: 0.90, green: 0.32, blue: 0, alpha: 1).setFill()
                 UIBezierPath(roundedRect: rect.insetBy(dx: 8, dy: 8), cornerRadius: 6).fill()
+            } else if name == "item_weapon_power" {
+                UIColor(red: 0.16, green: 0.72, blue: 1.0, alpha: 1).setFill()
+                UIBezierPath(roundedRect: rect.insetBy(dx: 8, dy: 8), cornerRadius: 6).fill()
+                UIColor(red: 0.94, green: 0.76, blue: 0.22, alpha: 1).setStroke()
+                UIBezierPath(roundedRect: rect.insetBy(dx: 8, dy: 8), cornerRadius: 6).stroke()
             } else if name.hasPrefix("prop_brick_ruin") {
                 UIColor(red: 0.56, green: 0.30, blue: 0.19, alpha: 1).setFill()
                 UIBezierPath(roundedRect: rect.insetBy(dx: 12, dy: 12), cornerRadius: 6).fill()

@@ -5,27 +5,87 @@
   "bossTriggerSeconds": 45.0,
   "worldWidth": 2200,
   "worldHeight": 1760,
-  "playerSpawn": { "x": 1310, "y": 698 },
-  "hqPosition": { "x": 1545, "y": 563 },
-  "bossSpawn": { "x": 425, "y": 1210 },
+  "hqMaxHealth": 250,
+  "playerSpawn": {
+    "x": 1315,
+    "y": 696
+  },
+  "hqPosition": {
+    "x": 1650,
+    "y": 502
+  },
+  "bossSpawn": {
+    "x": 425,
+    "y": 1210
+  },
   "enemySpawns": [
-    { "x": 450, "y": 1195 },
-    { "x": 700, "y": 1350 },
-    { "x": 965, "y": 1458 }
+    {
+      "x": 450,
+      "y": 1195
+    },
+    {
+      "x": 700,
+      "y": 1350
+    },
+    {
+      "x": 965,
+      "y": 1458
+    }
   ],
   "roads": {
-    "intersectionCenter": { "x": 1100, "y": 820 },
+    "intersectionCenter": {
+      "x": 1100,
+      "y": 820
+    },
     "laneWidth": 178,
     "segments": [
-      { "startX": 104,  "startY": 245,  "endX": 2096, "endY": 1395, "width": 178 },
-      { "startX": 104,  "startY": 1395, "endX": 2096, "endY": 245,  "width": 178 },
-      { "startX": 780,  "startY": 1565, "endX": 1620, "endY": 1080, "width": 156 }
+      {
+        "startX": 104,
+        "startY": 245,
+        "endX": 2096,
+        "endY": 1395,
+        "width": 178
+      },
+      {
+        "startX": 104,
+        "startY": 1395,
+        "endX": 1410,
+        "endY": 641,
+        "width": 178
+      },
+      {
+        "startX": 780,
+        "startY": 1565,
+        "endX": 1620,
+        "endY": 1080,
+        "width": 156
+      }
     ],
     "crosswalks": [
-      { "x": 970,  "y": 745, "angleDeg": 30.0,  "width": 162 },
-      { "x": 1230, "y": 895, "angleDeg": 30.0,  "width": 162 },
-      { "x": 970,  "y": 895, "angleDeg": -30.0, "width": 162 },
-      { "x": 1230, "y": 745, "angleDeg": -30.0, "width": 162 }
+      {
+        "x": 925,
+        "y": 719,
+        "angleDeg": 30.0,
+        "width": 164
+      },
+      {
+        "x": 1275,
+        "y": 921,
+        "angleDeg": 30.0,
+        "width": 164
+      },
+      {
+        "x": 925,
+        "y": 921,
+        "angleDeg": -30.0,
+        "width": 164
+      },
+      {
+        "x": 1275,
+        "y": 719,
+        "angleDeg": -30.0,
+        "width": 164
+      }
     ]
   },
   "canal": {
@@ -35,59 +95,226 @@
     "length": 2800,
     "width": 132,
     "bridges": [
-      { "offsetAlongCanal": 0,   "width": 204 },
-      { "offsetAlongCanal": 560, "width": 184 }
+      {
+        "offsetAlongCanal": 0,
+        "width": 204
+      },
+      {
+        "offsetAlongCanal": 560,
+        "width": 184
+      }
     ]
   },
   "craters": [
-    { "x": 860,  "y": 650,  "scale": 1.10 },
-    { "x": 1325, "y": 970,  "scale": 1.00 },
-    { "x": 1085, "y": 615,  "scale": 1.05 },
-    { "x": 1095, "y": 1035, "scale": 1.15 },
-    { "x": 640,  "y": 540,  "scale": 0.95 },
-    { "x": 1525, "y": 850,  "scale": 1.00 },
-    { "x": 585,  "y": 1150, "scale": 1.15 },
-    { "x": 1120, "y": 1370, "scale": 0.92 }
+    {
+      "x": 925,
+      "y": 385,
+      "scale": 1.0
+    },
+    {
+      "x": 1280,
+      "y": 380,
+      "scale": 0.95
+    },
+    {
+      "x": 540,
+      "y": 280,
+      "scale": 0.95
+    },
+    {
+      "x": 1545,
+      "y": 715,
+      "scale": 1.0
+    },
+    {
+      "x": 1965,
+      "y": 815,
+      "scale": 0.95
+    },
+    {
+      "x": 700,
+      "y": 240,
+      "scale": 0.95
+    },
+    {
+      "x": 1255,
+      "y": 225,
+      "scale": 0.9
+    }
   ],
   "barrels": [
-    { "x": 965,  "y": 570 },
-    { "x": 1245, "y": 1055 },
-    { "x": 855,  "y": 885 },
-    { "x": 1415, "y": 735 },
-    { "x": 610,  "y": 855 },
-    { "x": 1355, "y": 1185 }
+    {
+      "x": 980,
+      "y": 445
+    },
+    {
+      "x": 1510,
+      "y": 885
+    },
+    {
+      "x": 725,
+      "y": 785
+    },
+    {
+      "x": 1205,
+      "y": 1155
+    },
+    {
+      "x": 1730,
+      "y": 860
+    }
   ],
   "structures": [
-    { "type": "brick_ruin", "x": 1415, "y": 430,  "hp": 3 },
-    { "type": "brick_ruin", "x": 1690, "y": 645,  "hp": 3 },
-    { "type": "sandbag",    "x": 1440, "y": 625,  "hp": 2 },
-
-    { "type": "brick_ruin", "x": 1100, "y": 530,  "hp": 3 },
-    { "type": "brick_ruin", "x": 1100, "y": 1110, "hp": 3 },
-    { "type": "brick_ruin", "x": 790,  "y": 790,  "hp": 3 },
-    { "type": "brick_ruin", "x": 1435, "y": 840,  "hp": 3 },
-    { "type": "brick_ruin", "x": 680,  "y": 435,  "hp": 3 },
-    { "type": "brick_ruin", "x": 1675, "y": 955,  "hp": 3 },
-    { "type": "brick_ruin", "x": 935,  "y": 1215, "hp": 3 },
-
-    { "type": "sandbag",    "x": 920,  "y": 635,  "hp": 2 },
-    { "type": "sandbag",    "x": 1280, "y": 995,  "hp": 2 },
-    { "type": "sandbag",    "x": 875,  "y": 970,  "hp": 2 },
-    { "type": "sandbag",    "x": 1320, "y": 1245, "hp": 2 },
-    { "type": "sandbag",    "x": 1225, "y": 590,  "hp": 2 },
-
-    { "type": "hedgehog",   "x": 635,  "y": 925,  "hp": 999 },
-    { "type": "hedgehog",   "x": 945,  "y": 1030, "hp": 999 },
-    { "type": "hedgehog",   "x": 1365, "y": 1085, "hp": 999 },
-    { "type": "hedgehog",   "x": 830,  "y": 510,  "hp": 999 },
-    { "type": "hedgehog",   "x": 1525, "y": 755,  "hp": 999 },
-
-    { "type": "bush",       "x": 720,  "y": 685,  "hp": 0 },
-    { "type": "bush",       "x": 1255, "y": 470,  "hp": 0 },
-    { "type": "bush",       "x": 1525, "y": 1015, "hp": 0 },
-    { "type": "bush",       "x": 990,  "y": 1095, "hp": 0 },
-    { "type": "bush",       "x": 540,  "y": 640,  "hp": 0 },
-    { "type": "bush",       "x": 1730, "y": 780,  "hp": 0 }
+    {
+      "type": "sandbag",
+      "x": 1530,
+      "y": 572,
+      "hp": 3
+    },
+    {
+      "type": "sandbag",
+      "x": 1515,
+      "y": 430,
+      "hp": 3
+    },
+    {
+      "type": "sandbag",
+      "x": 1655,
+      "y": 655,
+      "hp": 3
+    },
+    {
+      "type": "brick_ruin",
+      "x": 1405,
+      "y": 300,
+      "hp": 3
+    },
+    {
+      "type": "brick_ruin",
+      "x": 1850,
+      "y": 615,
+      "hp": 3
+    },
+    {
+      "type": "brick_ruin",
+      "x": 1100,
+      "y": 455,
+      "hp": 3
+    },
+    {
+      "type": "brick_ruin",
+      "x": 810,
+      "y": 345,
+      "hp": 3
+    },
+    {
+      "type": "sandbag",
+      "x": 960,
+      "y": 555,
+      "hp": 2
+    },
+    {
+      "type": "hedgehog",
+      "x": 1245,
+      "y": 540,
+      "hp": 999
+    },
+    {
+      "type": "bush",
+      "x": 1095,
+      "y": 245,
+      "hp": 0
+    },
+    {
+      "type": "brick_ruin",
+      "x": 620,
+      "y": 775,
+      "hp": 3
+    },
+    {
+      "type": "sandbag",
+      "x": 815,
+      "y": 820,
+      "hp": 2
+    },
+    {
+      "type": "hedgehog",
+      "x": 455,
+      "y": 640,
+      "hp": 999
+    },
+    {
+      "type": "bush",
+      "x": 350,
+      "y": 555,
+      "hp": 0
+    },
+    {
+      "type": "brick_ruin",
+      "x": 1125,
+      "y": 1075,
+      "hp": 3
+    },
+    {
+      "type": "sandbag",
+      "x": 1005,
+      "y": 1035,
+      "hp": 2
+    },
+    {
+      "type": "hedgehog",
+      "x": 1245,
+      "y": 1070,
+      "hp": 999
+    },
+    {
+      "type": "bush",
+      "x": 1210,
+      "y": 1545,
+      "hp": 0
+    },
+    {
+      "type": "brick_ruin",
+      "x": 1615,
+      "y": 845,
+      "hp": 3
+    },
+    {
+      "type": "brick_ruin",
+      "x": 1895,
+      "y": 985,
+      "hp": 3
+    },
+    {
+      "type": "sandbag",
+      "x": 1410,
+      "y": 835,
+      "hp": 2
+    },
+    {
+      "type": "hedgehog",
+      "x": 1765,
+      "y": 765,
+      "hp": 999
+    },
+    {
+      "type": "bush",
+      "x": 1755,
+      "y": 945,
+      "hp": 0
+    },
+    {
+      "type": "bush",
+      "x": 620,
+      "y": 1355,
+      "hp": 0
+    },
+    {
+      "type": "hedgehog",
+      "x": 825,
+      "y": 1365,
+      "hp": 999
+    }
   ],
   "playerConfig": {
     "vehicleAsset": "player_desert_tank",
@@ -105,9 +332,10 @@
     "spawnIntervalSeconds": 2.7,
     "minSpawnIntervalSeconds": 1.75,
     "maxConcurrentEnemies": 6,
-    "scoutRatio": 0.56,
-    "hpKitDropChance": 0.34,
-    "bombCrateDropChance": 0.18,
+    "scoutRatio": 0.54,
+    "hpKitDropChance": 0.3,
+    "bombCrateDropChance": 0.16,
+    "weaponPowerDropChance": 0.45,
     "hpKitHealAmount": 25,
     "hpKitMaxBonus": 25,
     "enemies": {

@@ -1,10 +1,11 @@
 import SpriteKit
 import UIKit
 
-/// True 2.5D 45° Isometric Full-Screen Battlefield Engine (Build #3 — STAGE 1-1: OPERATION CROSSING).
-/// - Strictly unified ±30° isometric crossroads, angled water canal & perpendicular concrete bridges
-/// - 1.6x enlarged painterly 16-direction Option 02 tank (hull + independent smart-tracking dual-30mm turret)
-/// - Smooth SKCameraNode follow, continuous rigid-body movement, dynamic Y-sorted Z-order, and 45s IRON BEHEMOTH Boss.
+/// True 2.5D 45° Isometric Full-Screen Battlefield Engine (Build #4 — STAGE 1-1: OPERATION CROSSING).
+/// - Irreversible `stageOutcome: StageOutcome?` win/loss lock (Boss kill instantly clears threats & locks victory)
+/// - Hardened 250-HP Command HQ Fortress with live HUD integrity tracking & semi-circular sandbag defense
+/// - 3-Tier Spread Weapon Evolution (LV.1 Dual 30mm -> LV.2 3-Way Spread -> LV.3 5-Way Heavy Brick-Piercing)
+/// - Strictly unified ±30° isometric crossroads, angled water canal & zero-overlap sanitized layout.
 final class BattleScene: SKScene, SKPhysicsContactDelegate {
 
     // MARK: - Stage & HUD State
@@ -40,7 +41,10 @@ final class BattleScene: SKScene, SKPhysicsContactDelegate {
     private var joystickVector: CGVector = .zero
     private var isFiringHeld: Bool = false
 
-    // MARK: - Timers & Mission Counters
+    // MARK: - Irreversible Outcome Lock & Match Counters
+    private var stageOutcome: StageOutcome?
+    private var isBattlePaused: Bool = false
+
     private var lastUpdateTime: TimeInterval = 0
     private var matchElapsed: TimeInterval = 0
     private var bossCountdownRemaining: TimeInterval = 45.0
@@ -48,12 +52,15 @@ final class BattleScene: SKScene, SKPhysicsContactDelegate {
     private var radarSyncTimer: TimeInterval = 0
     private var bossTriggered: Bool = false
     private var bossSpawned: Bool = false
-    private var isMatchEnded: Bool = false
-    private var isBattlePaused: Bool = false
 
     private var currentScore: Int = 0
     private var currentBombs: Int = 2
+    private var weaponLevel: Int = 1
     private var enemiesDestroyedCount: Int = 0
+
+    private var isMatchLocked: Bool {
+        stageOutcome != nil
+    }
 
     // MARK: - Initialization
 
@@ -102,7 +109,6 @@ final class BattleScene: SKScene, SKPhysicsContactDelegate {
         self.camera = battleCamera
     }
 
-    /// Tunes camera FOV so our 1.6x enlarged 148pt player tank spans ~1/6 of iPhone width with commanding detail.
     private func updateCameraZoom(for viewportSize: CGSize) {
         let shortSide = max(320, min(viewportSize.width, viewportSize.height))
         let desiredShortWorldSpan: CGFloat = shortSide >= 700 ? 1120.0 : 840.0
@@ -118,13 +124,13 @@ final class BattleScene: SKScene, SKPhysicsContactDelegate {
 
     func setFireHeld(_ held: Bool) {
         isFiringHeld = held
-        if held && !isBattlePaused && !isMatchEnded {
+        if held && !isBattlePaused && !isMatchLocked {
             attemptPlayerFire()
         }
     }
 
     func triggerTacticalBomb() {
-        guard !isBattlePaused, !isMatchEnded, currentBombs > 0, let player = playerTank else { return }
+        guard !isBattlePaused, !isMatchLocked, currentBombs > 0, let player = playerTank else { return }
         currentBombs -= 1
 
         SoundEngine.shared.play(.bombShockwave, volume: 1.0)
@@ -162,11 +168,12 @@ final class BattleScene: SKScene, SKPhysicsContactDelegate {
     }
 
     func setPaused(_ paused: Bool) {
+        guard !isMatchLocked else { return }
         isBattlePaused = paused
         worldNode.isPaused = paused
         physicsWorld.speed = paused ? 0.0 : 1.0
         Task { @MainActor in
-            if !self.isMatchEnded {
+            if self.stageOutcome == nil {
                 self.hudState?.outcome = paused ? .paused : .playing
             }
         }
@@ -183,9 +190,10 @@ final class BattleScene: SKScene, SKPhysicsContactDelegate {
         startNewMission()
     }
 
-    // MARK: - Mission Setup
+    // MARK: - Mission Initialization
 
     private func startNewMission() {
+        removeAllActions()
         groundLayer.removeAllChildren()
         physicsLayer.removeAllChildren()
         actorLayer.removeAllChildren()
@@ -202,6 +210,8 @@ final class BattleScene: SKScene, SKPhysicsContactDelegate {
         hqNode = nil
         lockReticleNode = nil
 
+        stageOutcome = nil
+        isBattlePaused = false
         lastUpdateTime = 0
         matchElapsed = 0
         bossCountdownRemaining = stageData.bossTriggerSeconds
@@ -209,8 +219,6 @@ final class BattleScene: SKScene, SKPhysicsContactDelegate {
         radarSyncTimer = 0
         bossTriggered = false
         bossSpawned = false
-        isMatchEnded = false
-        isBattlePaused = false
         joystickVector = .zero
         isFiringHeld = false
         shakeIntensity = 0
@@ -218,9 +226,9 @@ final class BattleScene: SKScene, SKPhysicsContactDelegate {
 
         currentScore = 0
         currentBombs = stageData.playerConfig.initialBombs
+        weaponLevel = 1
         enemiesDestroyedCount = 0
 
-        // World boundary collider
         let borderNode = SKNode()
         let borderBody = SKPhysicsBody(edgeLoopFrom: CGRect(origin: .zero, size: worldSize))
         borderBody.friction = 0
@@ -231,7 +239,6 @@ final class BattleScene: SKScene, SKPhysicsContactDelegate {
         borderNode.physicsBody = borderBody
         physicsLayer.addChild(borderNode)
 
-        // Build unified 45° isometric crossroads, angled canal + concrete bridges, craters & oil barrels
         IsometricEnvironmentBuilder.buildGroundAndRoads(
             stage: stageData,
             groundLayer: groundLayer,
@@ -241,12 +248,12 @@ final class BattleScene: SKScene, SKPhysicsContactDelegate {
 
         buildStructures()
 
-        // Allied Command HQ Bunker with spinning radar dish
-        let hq = CommandHQNode(position: stageData.hqPosition.cgPoint)
+        // Hardened 250-HP Command HQ Fortress with spinning radar
+        let hqMax = stageData.hqMaxHealth ?? 250
+        let hq = CommandHQNode(position: stageData.hqPosition.cgPoint, maxHealth: hqMax)
         actorLayer.addChild(hq)
         self.hqNode = hq
 
-        // Tactical smart-lock indicator ring (appears lightly under locked hostile in forward arc)
         let reticle = SKShapeNode(ellipseOf: CGSize(width: 96, height: 58))
         reticle.fillColor = .clear
         reticle.strokeColor = UIColor(red: 1.0, green: 0.42, blue: 0.08, alpha: 0.65)
@@ -265,12 +272,11 @@ final class BattleScene: SKScene, SKPhysicsContactDelegate {
             battleCamera.position = clampedCameraTarget(for: p.position)
         }
 
-        // Opening enemy scouts rolling across the two 45° concrete bridges
         if let s0 = stageData.enemySpawns.first {
             spawnEnemy(at: s0.cgPoint, forcedType: .scout)
         }
         if stageData.enemySpawns.count > 2 {
-            spawnEnemy(at: stageData.enemySpawns[2].cgPoint, forcedType: .scout)
+            spawnEnemy(at: stageData.enemySpawns[2].cgPoint, forcedType: .medium)
         }
 
         let stageSnap = stageData
@@ -317,7 +323,6 @@ final class BattleScene: SKScene, SKPhysicsContactDelegate {
             scoreValue: 0
         )
         tank.position = stageData.playerSpawn.cgPoint
-        // Face NW up Avenue B (+150° = 5*pi/6) directly toward Central Crossroads & Main Bridge!
         let initialFacing: CGFloat = 5.0 * .pi / 6.0
         tank.hullAngle = initialFacing
         tank.turretAngle = initialFacing
@@ -339,7 +344,7 @@ final class BattleScene: SKScene, SKPhysicsContactDelegate {
         let dt = min(1.0 / 20.0, max(0, currentTime - lastUpdateTime))
         lastUpdateTime = currentTime
 
-        guard !isBattlePaused, !isMatchEnded else { return }
+        guard !isBattlePaused, !isMatchLocked else { return }
 
         matchElapsed += dt
 
@@ -358,7 +363,7 @@ final class BattleScene: SKScene, SKPhysicsContactDelegate {
         }
     }
 
-    // MARK: - 360° Free Player Movement + Forward-Cone Smart Turret Assist
+    // MARK: - 360° Free Movement + Smart Turret + 3-Tier Spread Weapon Evolution
 
     private func updatePlayer(dt: TimeInterval) {
         guard let player = playerTank else { return }
@@ -383,7 +388,6 @@ final class BattleScene: SKScene, SKPhysicsContactDelegate {
             player.physicsBody?.velocity = .zero
         }
 
-        // Smart Forward-Cone Auto-Tracking Turret (locks onto closest enemy in ±52° forward sector within 600pt)
         let (targetAngle, lockedPos) = preferredPlayerTurretTarget(for: player)
         let turretDelta = IsoAngleMath.shortestAngleDelta(from: player.turretAngle, to: targetAngle)
         player.turretAngle += turretDelta * min(1.0, CGFloat(dt) * 18.0)
@@ -403,7 +407,7 @@ final class BattleScene: SKScene, SKPhysicsContactDelegate {
     private func preferredPlayerTurretTarget(for player: IsoTankNode) -> (CGFloat, CGPoint?) {
         let baseAngle = player.hullAngle
         let maxAssistRange: CGFloat = 600.0
-        let maxAssistCone: CGFloat = 0.92 // ~52 degrees on each side
+        let maxAssistCone: CGFloat = 0.92
 
         var bestAngle: CGFloat?
         var bestPos: CGPoint?
@@ -434,29 +438,58 @@ final class BattleScene: SKScene, SKPhysicsContactDelegate {
     }
 
     private func attemptPlayerFire() {
-        guard let player = playerTank, player.fireTimer <= 0 else { return }
-        player.fireTimer = player.fireCooldown
+        guard !isMatchLocked, let player = playerTank, player.fireTimer <= 0 else { return }
+
+        // LV.3 grants +20% fire rate boost
+        let effectiveCooldown = (weaponLevel >= 3) ? (player.fireCooldown * 0.80) : player.fireCooldown
+        player.fireTimer = effectiveCooldown
 
         let aim = player.turretAngle
         let muzzle = player.nextMuzzleWorldPosition()
-        let velocity = CGVector(dx: cos(aim) * player.bulletSpeed, dy: sin(aim) * player.bulletSpeed)
 
+        switch weaponLevel {
+        case 1:
+            // LV.1: Dual-30mm Parallel Straight Rapid Shot
+            spawnPlayerShell(angle: aim, muzzle: muzzle, speed: player.bulletSpeed, damage: player.bulletDamage, tier: 1, piercesBrick: false)
+        case 2:
+            // LV.2: 3-Way Spread Shot (-14° / 0° HE Center / +14°)
+            let spreadRad: CGFloat = 14.0 * .pi / 180.0
+            let centerDmg = Int(Double(player.bulletDamage) * 1.15)
+            let sideDmg = Int(Double(player.bulletDamage) * 0.90)
+            spawnPlayerShell(angle: aim, muzzle: muzzle, speed: player.bulletSpeed * 1.04, damage: centerDmg, tier: 2, piercesBrick: false)
+            spawnPlayerShell(angle: aim - spreadRad, muzzle: muzzle, speed: player.bulletSpeed, damage: sideDmg, tier: 2, piercesBrick: false)
+            spawnPlayerShell(angle: aim + spreadRad, muzzle: muzzle, speed: player.bulletSpeed, damage: sideDmg, tier: 2, piercesBrick: false)
+        default:
+            // LV.3: 5-Way Heavy High-Energy Brick-Piercing Spread (-24° / -12° / 0° / +12° / +24°)
+            let anglesDeg: [CGFloat] = [-24.0, -12.0, 0.0, 12.0, 24.0]
+            let heavyDmg = Int(Double(player.bulletDamage) * 1.30)
+            for deg in anglesDeg {
+                let rad = aim + deg * .pi / 180.0
+                spawnPlayerShell(angle: rad, muzzle: muzzle, speed: player.bulletSpeed * 1.08, damage: heavyDmg, tier: 3, piercesBrick: true)
+            }
+        }
+
+        EffectsFactory.spawnMuzzleFlash(at: muzzle, aimAngle: aim, in: fxLayer, scale: weaponLevel >= 3 ? 1.35 : (weaponLevel == 2 ? 1.2 : 1.08))
+        EffectsFactory.spawnShellCasing(at: player.shellEjectionPosition(), aimAngle: aim, in: fxLayer)
+        player.playTurretRecoil()
+        SoundEngine.shared.play(.playerFire, volume: weaponLevel >= 3 ? 0.86 : 0.76)
+        Task { @MainActor in
+            HapticManager.shared.fire()
+        }
+    }
+
+    private func spawnPlayerShell(angle: CGFloat, muzzle: CGPoint, speed: CGFloat, damage: Int, tier: Int, piercesBrick: Bool) {
+        let velocity = CGVector(dx: cos(angle) * speed, dy: sin(angle) * speed)
         let bullet = ProjectileNode(
             isPlayerOwned: true,
             isHeavyShell: false,
-            damage: player.bulletDamage,
+            piercesBrick: piercesBrick,
+            weaponTier: tier,
+            damage: damage,
             velocity: velocity,
             startPosition: muzzle
         )
         actorLayer.addChild(bullet)
-
-        EffectsFactory.spawnMuzzleFlash(at: muzzle, aimAngle: aim, in: fxLayer, scale: 1.08)
-        EffectsFactory.spawnShellCasing(at: player.shellEjectionPosition(), aimAngle: aim, in: fxLayer)
-        player.playTurretRecoil()
-        SoundEngine.shared.play(.playerFire, volume: 0.76)
-        Task { @MainActor in
-            HapticManager.shared.fire()
-        }
     }
 
     // MARK: - Smooth Camera Follow
@@ -567,7 +600,7 @@ final class BattleScene: SKScene, SKPhysicsContactDelegate {
             scoreValue: cfg.scoreValue
         )
         enemy.position = point
-        enemy.hullAngle = -.pi / 6.0 // SE along Avenue B crossing bridges!
+        enemy.hullAngle = -.pi / 6.0
         enemy.aiMoveAngle = -.pi / 6.0
         enemy.fireTimer = Double.random(in: 0.9...1.8)
         enemy.aiDecisionTimer = Double.random(in: 0.35...0.9)
@@ -578,7 +611,7 @@ final class BattleScene: SKScene, SKPhysicsContactDelegate {
         EffectsFactory.spawnDeploymentFlash(at: point, in: fxLayer)
     }
 
-    // MARK: - 45° Angled Canal & Bridge-Aware Enemy AI
+    // MARK: - Player-Prioritized, Bridge-Aware Enemy AI (Protects HQ from Stray Backdoor Shots)
 
     private func updateEnemies(dt: TimeInterval) {
         for enemy in enemies {
@@ -609,7 +642,6 @@ final class BattleScene: SKScene, SKPhysicsContactDelegate {
         }
     }
 
-    /// Computes signed perpendicular distance from the angled canal center line (positive = NW enemy bank).
     private func signedDistanceToCanal(_ point: CGPoint) -> CGFloat {
         let canal = stageData.canal
         let rad = CGFloat(canal.angleDeg) * .pi / 180.0
@@ -623,7 +655,6 @@ final class BattleScene: SKScene, SKPhysicsContactDelegate {
         let rad = CGFloat(canal.angleDeg) * .pi / 180.0
         let cosA = cos(rad)
         let sinA = sin(rad)
-        // Cross SE along Avenue B (-30°: dx = +0.866, dy = -0.5) past the bridge deck
         return canal.bridges.map { b in
             let off = CGFloat(b.offsetAlongCanal)
             let bx = CGFloat(canal.originX) + off * cosA
@@ -633,7 +664,6 @@ final class BattleScene: SKScene, SKPhysicsContactDelegate {
     }
 
     private func computeEnemySteeringAngle(for enemy: IsoTankNode) -> CGFloat {
-        // If still on NW bank of the 45° canal, navigate smoothly across the nearest concrete bridge!
         if signedDistanceToCanal(enemy.position) > 20 {
             let exits = bridgeExitWorldPoints()
             if let nearest = exits.min(by: {
@@ -646,9 +676,9 @@ final class BattleScene: SKScene, SKPhysicsContactDelegate {
             }
         }
 
-        // Crossed bridge: flank into Crossroads to engage Player or Command HQ
+        // Strongly prioritize engaging the Player tank (92%) so HQ is not sniped off-screen
         let targetPoint: CGPoint
-        if let player = playerTank, Double.random(in: 0...1) < 0.74 {
+        if let player = playerTank, Double.random(in: 0...1) < 0.92 {
             targetPoint = player.position
         } else if let hq = hqNode {
             targetPoint = hq.position
@@ -669,9 +699,10 @@ final class BattleScene: SKScene, SKPhysicsContactDelegate {
 
     private func fireEnemyShell(from enemy: IsoTankNode) {
         let targetPos: CGPoint
-        if let player = playerTank, hypot(player.position.x - enemy.position.x, player.position.y - enemy.position.y) < 720 {
+        if let player = playerTank, hypot(player.position.x - enemy.position.x, player.position.y - enemy.position.y) < 700 {
             targetPos = player.position
-        } else if let hq = hqNode, hypot(hq.position.x - enemy.position.x, hq.position.y - enemy.position.y) < 660 {
+        } else if let hq = hqNode, hypot(hq.position.x - enemy.position.x, hq.position.y - enemy.position.y) < 380 {
+            // Enemies only fire at HQ if they physically breach close to the HQ defenses
             targetPos = hq.position
         } else {
             return
@@ -695,7 +726,7 @@ final class BattleScene: SKScene, SKPhysicsContactDelegate {
         SoundEngine.shared.play(.enemyFire, volume: 0.44)
     }
 
-    // MARK: - Phase 2: IRON BEHEMOTH Boss Breach Across 45° Central Concrete Bridge
+    // MARK: - Phase 2: IRON BEHEMOTH Boss Breach
 
     private func triggerBossIncomingSequence() {
         bossTriggered = true
@@ -719,12 +750,12 @@ final class BattleScene: SKScene, SKPhysicsContactDelegate {
     }
 
     private func spawnIronBehemoth() {
-        guard !bossSpawned, !isMatchEnded else { return }
+        guard !bossSpawned, !isMatchLocked else { return }
         bossSpawned = true
 
         let boss = IsoBossNode(config: stageData.bossConfig)
         boss.position = stageData.bossSpawn.cgPoint
-        boss.headingAngle = -.pi / 6.0 // Rolling SE along Avenue B across Main Concrete Bridge #1!
+        boss.headingAngle = -.pi / 6.0
         boss.zPosition = IsoAngleMath.dynamicZ(forY: boss.position.y)
         actorLayer.addChild(boss)
         self.bossNode = boss
@@ -736,7 +767,6 @@ final class BattleScene: SKScene, SKPhysicsContactDelegate {
             self.hudState?.bossMaxHealth = boss.maxHealth
         }
 
-        // Roll across Concrete Bridge #1 straight into the NW approach of the Central Crossroads Plaza!
         let arrivalPoint = CGPoint(x: 945, y: 910)
         let rumbleIn = SKAction.move(to: arrivalPoint, duration: 2.6)
         rumbleIn.timingMode = .easeOut
@@ -761,7 +791,6 @@ final class BattleScene: SKScene, SKPhysicsContactDelegate {
             return
         }
 
-        // Armored patrol parallel to the +30° Avenue A axis across the upper Crossroads plaza
         if !boss.isChargingHeavy {
             boss.patrolPhase += CGFloat(dt) * 0.65
             let center = CGPoint(x: 960, y: 900)
@@ -782,7 +811,6 @@ final class BattleScene: SKScene, SKPhysicsContactDelegate {
             boss.headingAngle += delta * min(1.0, CGFloat(dt) * 3.8)
         }
 
-        // Progressive Boss damage VFX (sparks <65%, black smoke plumes <35%)
         let hpFrac = boss.healthFraction
         if hpFrac < 0.65 {
             boss.damageSmokeTimer -= dt
@@ -814,7 +842,7 @@ final class BattleScene: SKScene, SKPhysicsContactDelegate {
         boss.heavyTimer -= dt
 
         if boss.heavyTimer <= 0 {
-            let target = playerTank?.position ?? stageData.hqPosition.cgPoint
+            let target = playerTank?.position ?? stageData.roads.intersectionCenter.cgPoint
             boss.beginHeavyCharge(targetPoint: target, in: fxLayer)
             SoundEngine.shared.play(.bossCharge, volume: 0.88)
             boss.heavyTimer = boss.config.heavyCooldown
@@ -829,7 +857,7 @@ final class BattleScene: SKScene, SKPhysicsContactDelegate {
 
     private func fireBossFanSpread(_ boss: IsoBossNode) {
         let speed: CGFloat = 460.0
-        let target = playerTank?.position ?? stageData.hqPosition.cgPoint
+        let target = playerTank?.position ?? stageData.roads.intersectionCenter.cgPoint
         let aim = atan2(target.y - boss.position.y, target.x - boss.position.x)
 
         let shots: [(CGPoint, CGFloat)] = [
@@ -856,7 +884,7 @@ final class BattleScene: SKScene, SKPhysicsContactDelegate {
     private func fireBossHeavyCannon(_ boss: IsoBossNode) {
         boss.endHeavyCharge()
         let origin = boss.mainCannonMuzzleWorldPos
-        let target = playerTank?.position ?? stageData.hqPosition.cgPoint
+        let target = playerTank?.position ?? stageData.roads.intersectionCenter.cgPoint
         let aim = atan2(target.y - origin.y, target.x - origin.x)
         let heavySpeed: CGFloat = 580.0
         let vel = CGVector(dx: cos(aim) * heavySpeed, dy: sin(aim) * heavySpeed)
@@ -902,10 +930,10 @@ final class BattleScene: SKScene, SKPhysicsContactDelegate {
         }
     }
 
-    // MARK: - Continuous Physics Contacts
+    // MARK: - Continuous Physics Contacts (Guarded by Irreversible StageOutcome Lock!)
 
     func didBegin(_ contact: SKPhysicsContact) {
-        guard !isMatchEnded else { return }
+        guard !isMatchLocked else { return }
         let a = contact.bodyA
         let b = contact.bodyB
         let sorted: (SKPhysicsBody, SKPhysicsBody) = a.categoryBitMask < b.categoryBitMask ? (a, b) : (b, a)
@@ -950,6 +978,25 @@ final class BattleScene: SKScene, SKPhysicsContactDelegate {
     }
 
     private func handleBulletImpact(_ bullet: ProjectileNode, targetBody: SKPhysicsBody, point: CGPoint) {
+        guard !isMatchLocked else {
+            bullet.removeFromParent()
+            return
+        }
+
+        // LV.3 High-Energy Plasma Shells pierce straight through red-brick ruins without being consumed!
+        if bullet.isPlayerOwned && bullet.piercesBrick && targetBody.categoryBitMask == PhysicsCategory.brick {
+            if let structure = targetBody.node as? DestructibleStructureNode {
+                let collapsed = structure.applyDamage(3)
+                SoundEngine.shared.play(.brickHit, volume: 0.62)
+                if collapsed {
+                    EffectsFactory.spawnExplosion(at: structure.position, in: fxLayer, scale: 1.05)
+                } else {
+                    EffectsFactory.spawnSparks(at: point, in: fxLayer, color: UIColor(red: 0.25, green: 0.88, blue: 1.0, alpha: 1.0))
+                }
+            }
+            return
+        }
+
         guard bullet.consumeHit() else { return }
 
         switch targetBody.categoryBitMask {
@@ -1016,6 +1063,7 @@ final class BattleScene: SKScene, SKPhysicsContactDelegate {
                 return
             }
             bullet.removeFromParent()
+            guard !player.isInvincible else { return }
             let destroyed = player.takeDamage(bullet.damage)
             EffectsFactory.spawnExplosion(at: point, in: fxLayer, scale: bullet.isHeavyShell ? 1.35 : 0.78)
             triggerCameraShake(intensity: bullet.isHeavyShell ? 13 : 6.5, duration: 0.22)
@@ -1032,9 +1080,23 @@ final class BattleScene: SKScene, SKPhysicsContactDelegate {
 
         case PhysicsCategory.hq:
             bullet.removeFromParent()
-            if !bullet.isPlayerOwned, let hq = hqNode, !hq.isDestroyed {
-                hq.markDestroyed()
-                triggerDefeat(reason: "COMMAND HQ DESTROYED", explosionPoint: hq.position)
+            if !bullet.isPlayerOwned, let hq = hqNode, !hq.isDestroyed, !hq.isInvincible {
+                let destroyed = hq.takeDamage(bullet.damage)
+                let hqNow = hq.health
+                EffectsFactory.spawnSparks(at: point, in: fxLayer, color: .orange)
+                EffectsFactory.spawnFloatingText("-\(bullet.damage) HQ", at: CGPoint(x: hq.position.x, y: hq.position.y + 44), color: UIColor(red: 1.0, green: 0.45, blue: 0.16, alpha: 1.0), in: fxLayer)
+                SoundEngine.shared.play(.brickHit, volume: 0.72)
+
+                Task { @MainActor in
+                    self.hudState?.hqHealth = hqNow
+                    self.hudState?.hqUnderAttackFlash = true
+                    try? await Task.sleep(nanoseconds: 550_000_000)
+                    self.hudState?.hqUnderAttackFlash = false
+                }
+
+                if destroyed {
+                    triggerDefeat(reason: "COMMAND HQ DESTROYED", explosionPoint: hq.position)
+                }
             } else {
                 EffectsFactory.spawnSparks(at: point, in: fxLayer, color: .yellow)
                 SoundEngine.shared.play(.ricochet, volume: 0.45)
@@ -1045,7 +1107,7 @@ final class BattleScene: SKScene, SKPhysicsContactDelegate {
         }
     }
 
-    // MARK: - Enemy Destruction & Supply Drops
+    // MARK: - Enemy Destruction & 3-Type Supply Drops (HP Kit, Bomb Crate & Weapon Power Core)
 
     private func destroyEnemy(_ enemy: IsoTankNode, allowDrop: Bool) {
         guard let idx = enemies.firstIndex(where: { $0 === enemy }) else { return }
@@ -1053,6 +1115,7 @@ final class BattleScene: SKScene, SKPhysicsContactDelegate {
 
         let pos = enemy.position
         let pts = enemy.scoreValue
+        let arch = enemy.archetype ?? .scout
         enemy.removeFromParent()
 
         currentScore += pts
@@ -1070,19 +1133,30 @@ final class BattleScene: SKScene, SKPhysicsContactDelegate {
         }
 
         if allowDrop {
-            rollSupplyDrop(at: pos)
+            rollSupplyDrop(at: pos, archetype: arch)
         }
     }
 
-    private func rollSupplyDrop(at point: CGPoint) {
+    private func rollSupplyDrop(at point: CGPoint, archetype: EnemyArchetype) {
         let roll = Double.random(in: 0...1)
+        let baseWeaponChance = stageData.waveConfig.weaponPowerDropChance ?? 0.45
+        // Medium tanks have a high drop rate for Weapon Power Core (especially while player is below LV.3!)
+        let weaponChance: Double
+        if archetype == .medium {
+            weaponChance = (weaponLevel < 3) ? min(0.68, baseWeaponChance + 0.18) : 0.25
+        } else {
+            weaponChance = (weaponLevel < 3) ? 0.16 : 0.08
+        }
+
         let hpChance = stageData.waveConfig.hpKitDropChance
         let bombChance = stageData.waveConfig.bombCrateDropChance
 
         let dropType: PickupType?
-        if roll < hpChance {
+        if roll < weaponChance {
+            dropType = .weaponPower
+        } else if roll < weaponChance + hpChance {
             dropType = .hpKit
-        } else if roll < hpChance + bombChance {
+        } else if roll < weaponChance + hpChance + bombChance {
             dropType = .bombCrate
         } else {
             dropType = nil
@@ -1096,15 +1170,49 @@ final class BattleScene: SKScene, SKPhysicsContactDelegate {
     }
 
     private func handlePickupCollection(_ pickup: PickupNode) {
-        guard pickup.claim(), let player = playerTank else { return }
+        guard !isMatchLocked, pickup.claim(), let player = playerTank else { return }
         pickups.removeAll { $0 === pickup }
         let pos = pickup.position
         pickup.removeFromParent()
 
-        SoundEngine.shared.play(.pickup, volume: 0.88)
-
         switch pickup.pickupType {
+        case .weaponPower:
+            SoundEngine.shared.play(.weaponUpgrade, volume: 0.95)
+            // Expanding blue-gold energy ring burst around player
+            let aura = SKShapeNode(ellipseOf: CGSize(width: 90, height: 56))
+            aura.position = player.position
+            aura.fillColor = UIColor(red: 0.16, green: 0.78, blue: 1.0, alpha: 0.28)
+            aura.strokeColor = UIColor(red: 1.0, green: 0.84, blue: 0.26, alpha: 0.96)
+            aura.lineWidth = 4
+            aura.glowWidth = 8
+            aura.zPosition = 3600
+            fxLayer.addChild(aura)
+            aura.run(SKAction.sequence([
+                SKAction.group([SKAction.scale(to: 2.4, duration: 0.42), SKAction.fadeOut(withDuration: 0.42)]),
+                SKAction.removeFromParent()
+            ]))
+
+            if weaponLevel < 3 {
+                weaponLevel += 1
+                let tierLabel = weaponLevel == 2 ? "WEAPON UPGRADED! (LV.2)" : "WEAPON UPGRADED! (MAX LV.3)"
+                EffectsFactory.spawnFloatingText(tierLabel, at: CGPoint(x: pos.x, y: pos.y + 38), color: UIColor(red: 0.36, green: 0.94, blue: 1.0, alpha: 1.0), in: fxLayer)
+                let lvlSnap = weaponLevel
+                Task { @MainActor in
+                    HapticManager.shared.pickup()
+                    self.hudState?.weaponLevel = lvlSnap
+                }
+            } else {
+                currentScore += 350
+                EffectsFactory.spawnFloatingText("MAX WEAPON +350", at: CGPoint(x: pos.x, y: pos.y + 38), color: UIColor(red: 1.0, green: 0.86, blue: 0.34, alpha: 1.0), in: fxLayer)
+                let scoreSnap = currentScore
+                Task { @MainActor in
+                    HapticManager.shared.pickup()
+                    self.hudState?.score = scoreSnap
+                }
+            }
+
         case .hpKit:
+            SoundEngine.shared.play(.pickup, volume: 0.88)
             let cap = stageData.playerConfig.maxArmorCap
             let newMax = min(cap, player.maxHealth + stageData.waveConfig.hpKitMaxBonus)
             player.maxHealth = newMax
@@ -1120,6 +1228,7 @@ final class BattleScene: SKScene, SKPhysicsContactDelegate {
             }
 
         case .bombCrate:
+            SoundEngine.shared.play(.pickup, volume: 0.88)
             let maxBombs = stageData.playerConfig.maxBombs
             if currentBombs < maxBombs {
                 currentBombs += 1
@@ -1138,17 +1247,33 @@ final class BattleScene: SKScene, SKPhysicsContactDelegate {
         }
     }
 
-    // MARK: - Victory & Defeat
+    // MARK: - Irreversible Victory & Defeat Sequences
 
     private func triggerBossDefeatedSequence(_ boss: IsoBossNode) {
-        guard !isMatchEnded else { return }
-        isMatchEnded = true
+        // Irreversible state lock: once set to .victory, defeat is strictly impossible!
+        guard stageOutcome == nil else { return }
+        stageOutcome = .victory
+
+        // 1. Grant immediate absolute invincibility to Player & Command HQ
+        playerTank?.isInvincible = true
+        playerTank?.physicsBody?.velocity = .zero
+        hqNode?.isInvincible = true
+
+        // 2. Neutralize Boss physics & cancel any pending Boss charge laser
         boss.endHeavyCharge()
         boss.physicsBody?.categoryBitMask = PhysicsCategory.none
         lockReticleNode?.isHidden = true
 
+        // 3. Immediately obliterate ALL hostile projectiles & ALL residual enemy units on the entire battlefield!
         actorLayer.enumerateChildNodes(withName: "enemy_bullet") { node, _ in
+            EffectsFactory.spawnSparks(at: node.position, in: self.fxLayer)
             node.removeFromParent()
+        }
+        let residualEnemies = enemies
+        enemies.removeAll()
+        for enemy in residualEnemies {
+            EffectsFactory.spawnExplosion(at: enemy.position, in: fxLayer, scale: 0.95)
+            enemy.removeFromParent()
         }
 
         currentScore += boss.config.scoreValue
@@ -1159,6 +1284,7 @@ final class BattleScene: SKScene, SKPhysicsContactDelegate {
         SoundEngine.shared.play(.explosionLarge, volume: 1.0)
         Task { @MainActor in
             HapticManager.shared.bossExplosion()
+            self.hudState?.bossHealth = 0
         }
 
         let bossPos = boss.position
@@ -1183,7 +1309,7 @@ final class BattleScene: SKScene, SKPhysicsContactDelegate {
             boss?.removeFromParent()
             self.bossNode = nil
             self.worldNode.speed = 1.0
-            SoundEngine.shared.play(.victory, volume: 0.92)
+            SoundEngine.shared.play(.victory, volume: 0.94)
 
             let finalScore = self.currentScore
             let finalKills = self.enemiesDestroyedCount
@@ -1201,8 +1327,9 @@ final class BattleScene: SKScene, SKPhysicsContactDelegate {
     }
 
     private func triggerDefeat(reason: String, explosionPoint: CGPoint) {
-        guard !isMatchEnded else { return }
-        isMatchEnded = true
+        // Irreversible state lock: NEVER overwrite .victory or a prior .defeat!
+        guard stageOutcome == nil else { return }
+        stageOutcome = .defeat(reason: reason)
 
         bossNode?.endHeavyCharge()
         playerTank?.physicsBody?.velocity = .zero

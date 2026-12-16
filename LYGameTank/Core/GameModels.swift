@@ -146,6 +146,7 @@ struct WaveStageConfig: Codable {
     let scoutRatio: Double
     let hpKitDropChance: Double
     let bombCrateDropChance: Double
+    let weaponPowerDropChance: Double?
     let hpKitHealAmount: Int
     let hpKitMaxBonus: Int
     let enemies: EnemySetConfig
@@ -171,6 +172,7 @@ struct StageMapData: Codable {
     let bossTriggerSeconds: Double
     let worldWidth: Double
     let worldHeight: Double
+    let hqMaxHealth: Int?
     let playerSpawn: WorldPoint
     let hqPosition: WorldPoint
     let bossSpawn: WorldPoint
@@ -195,13 +197,21 @@ enum EnemyArchetype {
 enum PickupType {
     case hpKit
     case bombCrate
+    case weaponPower
 
     var assetName: String {
         switch self {
-        case .hpKit:     return "item_hp_kit"
-        case .bombCrate: return "item_bomb_crate"
+        case .hpKit:       return "item_hp_kit"
+        case .bombCrate:   return "item_bomb_crate"
+        case .weaponPower: return "item_weapon_power"
         }
     }
+}
+
+/// Irreversible terminal outcome lock inside BattleScene so victory can NEVER be overwritten by defeat.
+enum StageOutcome: Equatable {
+    case victory
+    case defeat(reason: String)
 }
 
 enum MissionOutcome: Equatable {
@@ -240,12 +250,17 @@ final class GameHUDState: ObservableObject {
     @Published var bombs: Int = 2
     @Published var maxBombs: Int = 5
 
+    @Published var weaponLevel: Int = 1
+    @Published var hqHealth: Int = 250
+    @Published var hqMaxHealth: Int = 250
+    @Published var hqUnderAttackFlash: Bool = false
+
     @Published var bossCountdown: Double = 45.0
     @Published var isBossWarningActive: Bool = false
     @Published var isBossActive: Bool = false
     @Published var bossName: String = "IRON BEHEMOTH"
-    @Published var bossHealth: Int = 950
-    @Published var bossMaxHealth: Int = 950
+    @Published var bossHealth: Int = 1000
+    @Published var bossMaxHealth: Int = 1000
 
     @Published var enemiesDestroyed: Int = 0
     @Published var elapsedSeconds: Double = 0.0
@@ -282,6 +297,11 @@ final class GameHUDState: ObservableObject {
         baseArmor = stage.playerConfig.initialArmor
         bombs = stage.playerConfig.initialBombs
         maxBombs = stage.playerConfig.maxBombs
+        weaponLevel = 1
+        let hqMax = stage.hqMaxHealth ?? 250
+        hqHealth = hqMax
+        hqMaxHealth = hqMax
+        hqUnderAttackFlash = false
         bossCountdown = stage.bossTriggerSeconds
         isBossWarningActive = false
         isBossActive = false

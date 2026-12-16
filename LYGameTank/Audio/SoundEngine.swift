@@ -15,6 +15,7 @@ final class SoundEngine {
         case explosionLarge
         case bombShockwave
         case pickup
+        case weaponUpgrade
         case bossWarning
         case bossCharge
         case victory
@@ -65,6 +66,7 @@ final class SoundEngine {
         buffers[.explosionLarge] = synthExplosion(duration: 0.75, lowFreq: 58, punch: 1.0)
         buffers[.bombShockwave]  = synthShockwave(duration: 0.92)
         buffers[.pickup]         = synthPickupChime(duration: 0.24)
+        buffers[.weaponUpgrade]  = synthWeaponPowerUp(duration: 0.44)
         buffers[.bossWarning]    = synthKlaxon(duration: 0.62)
         buffers[.bossCharge]     = synthCharge(duration: 0.55)
         buffers[.victory]        = synthFanfare(victory: true)
@@ -184,6 +186,17 @@ final class SoundEngine {
             let env = Float(pow(1.0 - p, 1.2))
             let tone = Float(sin(2.0 * .pi * freq * t) + 0.25 * sin(2.0 * .pi * freq * 2.0 * t))
             return tone * env * 0.45
+        }
+    }
+
+    private func synthWeaponPowerUp(duration: Double) -> AVAudioPCMBuffer {
+        let chord: [Double] = [440.0, 554.37, 659.25, 880.0]
+        return makeBuffer(duration: duration) { t, p, _ in
+            let idx = min(chord.count - 1, Int(p * Double(chord.count)))
+            let sweep = chord[idx] * (1.0 + 0.12 * p)
+            let env = Float(sin(.pi * min(1.0, p * 1.15)) * pow(1.0 - p, 0.55))
+            let wave = Float(sin(2.0 * .pi * sweep * t) + 0.4 * sin(2.0 * .pi * sweep * 1.5 * t))
+            return wave * env * 0.52
         }
     }
 

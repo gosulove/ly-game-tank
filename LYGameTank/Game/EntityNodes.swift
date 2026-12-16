@@ -31,6 +31,7 @@ final class IsoTankNode: SKNode {
     var aiMoveAngle: CGFloat = -.pi / 6
     var useLeftBarrel: Bool = true
     var invulnerableTimer: TimeInterval = 0
+    var isInvincible: Bool = false
     var treadDistanceAccum: CGFloat = 0
 
     private var lastHullIndex: Int = -1
@@ -150,7 +151,7 @@ final class IsoTankNode: SKNode {
 
     @discardableResult
     func takeDamage(_ amount: Int) -> Bool {
-        if isPlayer && invulnerableTimer > 0 { return false }
+        if isInvincible || (isPlayer && invulnerableTimer > 0) { return false }
         health = max(0, health - amount)
 
         if !isPlayer, let bg = healthBarBG, let fill = healthBarFill {
@@ -360,23 +361,29 @@ final class IsoBossNode: SKNode {
     }
 }
 
-// MARK: - High-Visibility Tracer Projectile Node (Flies Over Water Canal)
+// MARK: - High-Visibility Tracer Projectile Node (Supports 3-Tier Evolution & LV.3 Brick Piercing)
 
 final class ProjectileNode: SKNode {
     let isPlayerOwned: Bool
     let isHeavyShell: Bool
+    let piercesBrick: Bool
+    let weaponTier: Int
     let damage: Int
     private var hasHit: Bool = false
 
     init(
         isPlayerOwned: Bool,
         isHeavyShell: Bool = false,
+        piercesBrick: Bool = false,
+        weaponTier: Int = 1,
         damage: Int,
         velocity: CGVector,
         startPosition: CGPoint
     ) {
         self.isPlayerOwned = isPlayerOwned
         self.isHeavyShell = isHeavyShell
+        self.piercesBrick = piercesBrick
+        self.weaponTier = weaponTier
         self.damage = damage
         super.init()
 
@@ -385,10 +392,9 @@ final class ProjectileNode: SKNode {
         self.name = isPlayerOwned ? "player_bullet" : "enemy_bullet"
         self.zRotation = atan2(velocity.dy, velocity.dx) - .pi / 2
 
-        let radius: CGFloat = isHeavyShell ? 14.0 : (isPlayerOwned ? 5.6 : 6.0)
+        let radius: CGFloat = isHeavyShell ? 14.0 : (weaponTier >= 3 ? 6.8 : (isPlayerOwned ? 5.6 : 6.0))
 
         if isHeavyShell {
-            // Blazing siege plasma/HE tracer tail
             let tail = SKShapeNode(rectOf: CGSize(width: 14, height: 42), cornerRadius: 7)
             tail.position = CGPoint(x: 0, y: -18)
             tail.fillColor = UIColor(red: 0.96, green: 0.36, blue: 0.02, alpha: 0.65)
@@ -407,15 +413,31 @@ final class ProjectileNode: SKNode {
             core.fillColor = .white
             core.strokeColor = .clear
             addChild(core)
+        } else if isPlayerOwned && weaponTier >= 3 {
+            // LV.3 High-Energy Luminous Blue-Gold Armor-Piercing Plasma Shell!
+            let tail = SKShapeNode(rectOf: CGSize(width: radius * 1.0, height: radius * 6.0), cornerRadius: radius * 0.5)
+            tail.position = CGPoint(x: 0, y: -radius * 2.4)
+            tail.fillColor = UIColor(red: 0.16, green: 0.78, blue: 1.0, alpha: 0.65)
+            tail.strokeColor = .clear
+            tail.glowWidth = 5.0
+            addChild(tail)
+
+            let head = SKShapeNode(rectOf: CGSize(width: radius * 1.35, height: radius * 3.3), cornerRadius: radius * 0.65)
+            head.fillColor = UIColor(red: 0.86, green: 0.98, blue: 1.0, alpha: 1.0)
+            head.strokeColor = UIColor(red: 1.0, green: 0.82, blue: 0.24, alpha: 1.0)
+            head.lineWidth = 1.8
+            head.glowWidth = 5.5
+            addChild(head)
         } else {
-            // Glowing elongated AP tracer streak!
             let tail = SKShapeNode(rectOf: CGSize(width: radius * 0.85, height: radius * 5.2), cornerRadius: radius * 0.4)
             tail.position = CGPoint(x: 0, y: -radius * 2.1)
             tail.fillColor = isPlayerOwned
-                ? UIColor(red: 1.0, green: 0.56, blue: 0.08, alpha: 0.55)
+                ? (weaponTier == 2
+                    ? UIColor(red: 1.0, green: 0.72, blue: 0.14, alpha: 0.65)
+                    : UIColor(red: 1.0, green: 0.56, blue: 0.08, alpha: 0.55))
                 : UIColor(red: 0.96, green: 0.22, blue: 0.08, alpha: 0.52)
             tail.strokeColor = .clear
-            tail.glowWidth = 3.0
+            tail.glowWidth = 3.2
             addChild(tail)
 
             let head = SKShapeNode(rectOf: CGSize(width: radius * 1.15, height: radius * 3.0), cornerRadius: radius * 0.55)
@@ -459,7 +481,7 @@ final class ProjectileNode: SKNode {
     }
 }
 
-// MARK: - 1.5x Enlarged Glowing 2.5D Isometric Supply Crate Pickup
+// MARK: - Glowing 2.5D Isometric Supply Crate Pickup (HP Kit, Bomb Crate & Blue-Gold Weapon Power Core)
 
 final class PickupNode: SKSpriteNode {
     let pickupType: PickupType
@@ -475,22 +497,32 @@ final class PickupNode: SKSpriteNode {
         self.zPosition = IsoAngleMath.dynamicZ(forY: position.y)
         self.name = "pickup_crate"
 
-        let halo = SKShapeNode(ellipseOf: CGSize(width: 84, height: 52))
+        let fillCol: UIColor
+        let strokeCol: UIColor
+        switch type {
+        case .hpKit:
+            fillCol = UIColor(red: 0.22, green: 0.90, blue: 0.44, alpha: 0.25)
+            strokeCol = UIColor(red: 0.34, green: 0.98, blue: 0.54, alpha: 0.90)
+        case .bombCrate:
+            fillCol = UIColor(red: 0.98, green: 0.44, blue: 0.05, alpha: 0.28)
+            strokeCol = UIColor(red: 1.0, green: 0.58, blue: 0.14, alpha: 0.94)
+        case .weaponPower:
+            fillCol = UIColor(red: 0.16, green: 0.74, blue: 1.0, alpha: 0.30)
+            strokeCol = UIColor(red: 0.96, green: 0.82, blue: 0.28, alpha: 0.96)
+        }
+
+        let halo = SKShapeNode(ellipseOf: CGSize(width: 86, height: 54))
         halo.position = CGPoint(x: 0, y: -18)
-        halo.fillColor = (type == .hpKit)
-            ? UIColor(red: 0.22, green: 0.90, blue: 0.44, alpha: 0.25)
-            : UIColor(red: 0.98, green: 0.44, blue: 0.05, alpha: 0.28)
-        halo.strokeColor = (type == .hpKit)
-            ? UIColor(red: 0.34, green: 0.98, blue: 0.54, alpha: 0.90)
-            : UIColor(red: 1.0, green: 0.58, blue: 0.14, alpha: 0.94)
-        halo.lineWidth = 2.5
-        halo.glowWidth = 5
+        halo.fillColor = fillCol
+        halo.strokeColor = strokeCol
+        halo.lineWidth = 2.6
+        halo.glowWidth = 6
         halo.zPosition = -1
         addChild(halo)
 
         halo.run(SKAction.repeatForever(SKAction.sequence([
-            SKAction.group([SKAction.scale(to: 1.24, duration: 0.65), SKAction.fadeAlpha(to: 0.35, duration: 0.65)]),
-            SKAction.group([SKAction.scale(to: 0.94, duration: 0.65), SKAction.fadeAlpha(to: 0.95, duration: 0.65)])
+            SKAction.group([SKAction.scale(to: 1.26, duration: 0.62), SKAction.fadeAlpha(to: 0.35, duration: 0.62)]),
+            SKAction.group([SKAction.scale(to: 0.94, duration: 0.62), SKAction.fadeAlpha(to: 0.96, duration: 0.62)])
         ])))
 
         run(SKAction.repeatForever(SKAction.sequence([
@@ -498,7 +530,7 @@ final class PickupNode: SKSpriteNode {
             SKAction.moveBy(x: 0, y: -6.0, duration: 0.55)
         ])))
         run(SKAction.sequence([
-            SKAction.wait(forDuration: 13.0),
+            SKAction.wait(forDuration: 15.0),
             SKAction.repeat(SKAction.sequence([
                 SKAction.fadeAlpha(to: 0.28, duration: 0.18),
                 SKAction.fadeAlpha(to: 1.0, duration: 0.18)
@@ -506,7 +538,7 @@ final class PickupNode: SKSpriteNode {
             SKAction.removeFromParent()
         ]))
 
-        let body = SKPhysicsBody(circleOfRadius: 34)
+        let body = SKPhysicsBody(circleOfRadius: 36)
         body.isDynamic = false
         body.categoryBitMask = PhysicsCategory.pickup
         body.collisionBitMask = PhysicsCategory.none
