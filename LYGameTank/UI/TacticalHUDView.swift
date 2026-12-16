@@ -72,7 +72,8 @@ struct RivetedArmorBackground: View {
             }
             .padding(6.5)
         }
-        .shadow(color: .black.opacity(0.58), radius: 9, x: 0, y: 4)
+        .drawingGroup()
+        .shadow(color: .black.opacity(0.58), radius: 8, x: 0, y: 3)
     }
 
     private var armorBolt: some View {
@@ -339,7 +340,7 @@ struct TacticalHUDView: View {
 
     private var rightRadarAndActions: some View {
         HStack(spacing: isRegularLayout ? 10 : 6) {
-            MiniRadarView(blips: hudState.radarBlips, size: isRegularLayout ? 56 : 44)
+            MiniRadarView(radarState: hudState.radarState, size: isRegularLayout ? 56 : 44)
 
             VStack(spacing: 5) {
                 Button(action: onPauseToggle) {
@@ -420,10 +421,10 @@ struct TacticalHUDView: View {
     }
 }
 
-// MARK: - Live Mini Tactical Radar (Shows Unified +30° Canal & ±30° Urban Crossroads)
+// MARK: - Throttled 15Hz Live Mini Tactical Radar (Isolated From Main HUD Redraws)
 
 struct MiniRadarView: View {
-    let blips: [RadarBlip]
+    @ObservedObject var radarState: RadarHUDState
     let size: CGFloat
 
     var body: some View {
@@ -455,7 +456,7 @@ struct MiniRadarView: View {
                 .strokeBorder(TacticalPalette.medGreen.opacity(0.22), lineWidth: 0.7)
                 .padding(size * 0.22)
 
-            ForEach(blips) { blip in
+            ForEach(radarState.blips) { blip in
                 blipDot(for: blip)
                     .position(
                         x: 4 + blip.normalizedX * (size - 8),

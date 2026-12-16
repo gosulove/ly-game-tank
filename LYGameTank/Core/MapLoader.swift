@@ -156,9 +156,9 @@ final class MapLoader {
                 intersectionCenter: WorldPoint(x: 1100, y: 820),
                 laneWidth: 178,
                 segments: [
-                    RoadSegmentConfig(startX: 104, startY: 245, endX: 2096, endY: 1395, width: 178),
-                    RoadSegmentConfig(startX: 104, startY: 1395, endX: 1410, endY: 641, width: 178),
-                    RoadSegmentConfig(startX: 780, startY: 1565, endX: 1620, endY: 1080, width: 156)
+                    RoadSegmentConfig(startX: -285.6, startY: 20.0, endX: 2485.6, endY: 1620.0, width: 178),
+                    RoadSegmentConfig(startX: -285.6, startY: 1620.0, endX: 1410.0, endY: 641.0, width: 178),
+                    RoadSegmentConfig(startX: 346.9, startY: 1815.0, endX: 1585.2, endY: 1100.1, width: 156)
                 ],
                 crosswalks: [
                     CrosswalkConfig(x: 925, y: 719, angleDeg: 30.0, width: 164),
@@ -171,11 +171,11 @@ final class MapLoader {
                 originX: 728,
                 originY: 1035,
                 angleDeg: 30.0,
-                length: 2800,
+                length: 4200,
                 width: 132,
                 bridges: [
-                    BridgeSpanConfig(offsetAlongCanal: 0, width: 204),
-                    BridgeSpanConfig(offsetAlongCanal: 560, width: 184)
+                    BridgeSpanConfig(offsetAlongCanal: 0, width: 236),
+                    BridgeSpanConfig(offsetAlongCanal: 560, width: 210)
                 ]
             ),
             craters: [

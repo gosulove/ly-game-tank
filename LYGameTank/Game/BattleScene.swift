@@ -1,11 +1,11 @@
 import SpriteKit
 import UIKit
 
-/// True 2.5D 45° Isometric Full-Screen Battlefield Engine (Build #4 — STAGE 1-1: OPERATION CROSSING).
-/// - Irreversible `stageOutcome: StageOutcome?` win/loss lock (Boss kill instantly clears threats & locks victory)
-/// - Hardened 250-HP Command HQ Fortress with live HUD integrity tracking & semi-circular sandbag defense
-/// - 3-Tier Spread Weapon Evolution (LV.1 Dual 30mm -> LV.2 3-Way Spread -> LV.3 5-Way Heavy Brick-Piercing)
-/// - Strictly unified ±30° isometric crossroads, angled water canal & zero-overlap sanitized layout.
+/// True 2.5D 45° Isometric Full-Screen Battlefield Engine (Build #5 — 60 FPS Performance & Seam Polish).
+/// - Static background single-texture pre-baking + cached static obstacle Z-order
+/// - Hard-capped pooled VFX queues (28 tread groups, 16 casings, 24 particles) & 1.35x viewport culling
+/// - Locked 60 FPS ProMotion pacing, ignoresSiblingOrder batching & isolated 15 Hz radar updates
+/// - Irreversible `StageOutcome` victory lock, 250-HP Command HQ & 3-tier spread weapon evolution.
 final class BattleScene: SKScene, SKPhysicsContactDelegate {
 
     // MARK: - Stage & HUD State
@@ -28,28 +28,34 @@ final class BattleScene: SKScene, SKPhysicsContactDelegate {
     private var shakeDuration: TimeInterval = 0
     private var shakeElapsed: TimeInterval = 0
 
-    // MARK: - World Objects
+    // MARK: - World Objects (Dynamic Entities vs Static Cached-Z Obstacles)
+    private var staticCullableNodes: [SKNode] = []
     private var bushes: [IsoBushNode] = []
     private var hqNode: CommandHQNode?
     private var playerTank: IsoTankNode?
     private var enemies: [IsoTankNode] = []
     private var bossNode: IsoBossNode?
     private var pickups: [PickupNode] = []
+    private var activeProjectiles: [ProjectileNode] = []
     private var lockReticleNode: SKShapeNode?
 
     // MARK: - 360° Analog Input State
     private var joystickVector: CGVector = .zero
     private var isFiringHeld: Bool = false
 
-    // MARK: - Irreversible Outcome Lock & Match Counters
+    // MARK: - Irreversible Outcome Lock, Culling & Match Counters
     private var stageOutcome: StageOutcome?
     private var isBattlePaused: Bool = false
+    private var isDebugOverlayEnabled: Bool = false
 
     private var lastUpdateTime: TimeInterval = 0
     private var matchElapsed: TimeInterval = 0
     private var bossCountdownRemaining: TimeInterval = 45.0
+    private var lastPublishedCountdownSec: Int = 45
     private var enemySpawnTimer: TimeInterval = 0.9
     private var radarSyncTimer: TimeInterval = 0
+    private var staticCullTimer: TimeInterval = 0
+    private var activeCullRect: CGRect = .zero
     private var bossTriggered: Bool = false
     private var bossSpawned: Bool = false
 
@@ -78,6 +84,14 @@ final class BattleScene: SKScene, SKPhysicsContactDelegate {
 
     override func didMove(to view: SKView) {
         super.didMove(to: view)
+        // Lock 60 FPS & enable SpriteKit batching + frustum culling on iPad & iPhone
+        view.preferredFramesPerSecond = 60
+        view.ignoresSiblingOrder = true
+        view.shouldCullNonVisibleNodes = true
+        view.showsPhysics = isDebugOverlayEnabled
+        view.showsFPS = isDebugOverlayEnabled
+        view.showsNodeCount = isDebugOverlayEnabled
+
         physicsWorld.gravity = .zero
         physicsWorld.contactDelegate = self
 
@@ -142,9 +156,14 @@ final class BattleScene: SKScene, SKPhysicsContactDelegate {
         EffectsFactory.spawnBombShockwave(at: player.position, worldSize: worldSize, in: fxLayer)
         triggerCameraShake(intensity: 24, duration: 0.58)
 
-        actorLayer.enumerateChildNodes(withName: "enemy_bullet") { node, _ in
-            EffectsFactory.spawnSparks(at: node.position, in: self.fxLayer)
-            node.removeFromParent()
+        let cull = activeCullRect
+        activeProjectiles.removeAll { bullet in
+            if !bullet.isPlayerOwned {
+                EffectsFactory.spawnSparks(at: bullet.position, in: self.fxLayer, cullRect: cull)
+                bullet.removeFromParent()
+                return true
+            }
+            return bullet.parent == nil
         }
 
         let snapshot = enemies
@@ -154,7 +173,7 @@ final class BattleScene: SKScene, SKPhysicsContactDelegate {
 
         if let boss = bossNode, !boss.isEntering {
             let blastDamage = 185
-            EffectsFactory.spawnExplosion(at: boss.position, in: fxLayer, scale: 1.9)
+            EffectsFactory.spawnExplosion(at: boss.position, in: fxLayer, scale: 1.9, cullRect: cull)
             EffectsFactory.spawnFloatingText("-\(blastDamage) BLAST", at: CGPoint(x: boss.position.x, y: boss.position.y + 84), color: .orange, in: fxLayer)
             let defeated = boss.takeDamage(blastDamage)
             let hpNow = boss.health
@@ -172,14 +191,17 @@ final class BattleScene: SKScene, SKPhysicsContactDelegate {
         isBattlePaused = paused
         worldNode.isPaused = paused
         physicsWorld.speed = paused ? 0.0 : 1.0
+        let elapsedSnap = matchElapsed
         Task { @MainActor in
             if self.stageOutcome == nil {
+                self.hudState?.elapsedSeconds = elapsedSnap
                 self.hudState?.outcome = paused ? .paused : .playing
             }
         }
     }
 
     func setDebugOverlay(enabled: Bool) {
+        isDebugOverlayEnabled = enabled
         view?.showsPhysics = enabled
         view?.showsFPS = enabled
         view?.showsNodeCount = enabled
@@ -194,6 +216,7 @@ final class BattleScene: SKScene, SKPhysicsContactDelegate {
 
     private func startNewMission() {
         removeAllActions()
+        EffectsFactory.resetPools()
         groundLayer.removeAllChildren()
         physicsLayer.removeAllChildren()
         actorLayer.removeAllChildren()
@@ -203,9 +226,11 @@ final class BattleScene: SKScene, SKPhysicsContactDelegate {
         worldNode.isPaused = false
         physicsWorld.speed = 1.0
 
+        staticCullableNodes.removeAll()
         bushes.removeAll()
         enemies.removeAll()
         pickups.removeAll()
+        activeProjectiles.removeAll()
         bossNode = nil
         hqNode = nil
         lockReticleNode = nil
@@ -215,8 +240,10 @@ final class BattleScene: SKScene, SKPhysicsContactDelegate {
         lastUpdateTime = 0
         matchElapsed = 0
         bossCountdownRemaining = stageData.bossTriggerSeconds
+        lastPublishedCountdownSec = Int(ceil(stageData.bossTriggerSeconds))
         enemySpawnTimer = 0.85
         radarSyncTimer = 0
+        staticCullTimer = 0
         bossTriggered = false
         bossSpawned = false
         joystickVector = .zero
@@ -239,16 +266,24 @@ final class BattleScene: SKScene, SKPhysicsContactDelegate {
         borderNode.physicsBody = borderBody
         physicsLayer.addChild(borderNode)
 
-        IsometricEnvironmentBuilder.buildGroundAndRoads(
+        // One-shot static background pre-baking into 1 single SKTexture sprite!
+        let staticBarrels = IsometricEnvironmentBuilder.buildGroundAndRoads(
             stage: stageData,
+            view: self.view,
             groundLayer: groundLayer,
             physicsLayer: physicsLayer,
             actorLayer: actorLayer
         )
+        staticCullableNodes.append(contentsOf: staticBarrels)
+
+        // Include lightweight animated water glints in offscreen visibility culling
+        for child in groundLayer.children where child.name == "water_glint" {
+            staticCullableNodes.append(child)
+        }
 
         buildStructures()
 
-        // Hardened 250-HP Command HQ Fortress with spinning radar
+        // Hardened 250-HP Command HQ Fortress with static cached Z-order & spinning radar
         let hqMax = stageData.hqMaxHealth ?? 250
         let hq = CommandHQNode(position: stageData.hqPosition.cgPoint, maxHealth: hqMax)
         actorLayer.addChild(hq)
@@ -271,6 +306,8 @@ final class BattleScene: SKScene, SKPhysicsContactDelegate {
         if let p = playerTank {
             battleCamera.position = clampedCameraTarget(for: p.position)
         }
+        activeCullRect = computeViewportCullRect()
+        updateOffscreenStaticCulling()
 
         if let s0 = stageData.enemySpawns.first {
             spawnEnemy(at: s0.cgPoint, forcedType: .scout)
@@ -286,20 +323,28 @@ final class BattleScene: SKScene, SKPhysicsContactDelegate {
         syncRadarToHUD()
     }
 
+    /// Spawns static battlefield obstacles with one-time cached Z-order (never re-sorted in `update`).
     private func buildStructures() {
         for item in stageData.structures {
             let pt = CGPoint(x: item.x, y: item.y)
             switch item.type {
             case "brick_ruin":
-                actorLayer.addChild(DestructibleStructureNode(kind: .brickRuin, position: pt, hp: item.hp))
+                let ruin = DestructibleStructureNode(kind: .brickRuin, position: pt, hp: item.hp)
+                actorLayer.addChild(ruin)
+                staticCullableNodes.append(ruin)
             case "sandbag":
-                actorLayer.addChild(DestructibleStructureNode(kind: .sandbag, position: pt, hp: item.hp))
+                let sandbag = DestructibleStructureNode(kind: .sandbag, position: pt, hp: item.hp)
+                actorLayer.addChild(sandbag)
+                staticCullableNodes.append(sandbag)
             case "hedgehog":
-                actorLayer.addChild(SteelHedgehogNode(position: pt))
+                let hedgehog = SteelHedgehogNode(position: pt)
+                actorLayer.addChild(hedgehog)
+                staticCullableNodes.append(hedgehog)
             case "bush":
                 let bush = IsoBushNode(position: pt)
                 actorLayer.addChild(bush)
                 bushes.append(bush)
+                staticCullableNodes.append(bush)
             default:
                 break
             }
@@ -334,7 +379,31 @@ final class BattleScene: SKScene, SKPhysicsContactDelegate {
         EffectsFactory.spawnDeploymentFlash(at: tank.position, in: fxLayer)
     }
 
-    // MARK: - Frame Update Loop
+    // MARK: - Viewport Culling Helpers (1.35x Camera Bounds)
+
+    private func computeViewportCullRect() -> CGRect {
+        let cullW = max(320, size.width) * battleCamera.xScale * 1.35
+        let cullH = max(320, size.height) * battleCamera.yScale * 1.35
+        return CGRect(
+            x: battleCamera.position.x - cullW * 0.5,
+            y: battleCamera.position.y - cullH * 0.5,
+            width: cullW,
+            height: cullH
+        )
+    }
+
+    private func updateOffscreenStaticCulling() {
+        let rect = activeCullRect
+        staticCullableNodes.removeAll { $0.parent == nil }
+        for node in staticCullableNodes {
+            let visible = rect.contains(node.position)
+            if node.isHidden == visible {
+                node.isHidden = !visible
+            }
+        }
+    }
+
+    // MARK: - Frame Update Loop (60 FPS Locked)
 
     override func update(_ currentTime: TimeInterval) {
         if lastUpdateTime == 0 {
@@ -347,6 +416,7 @@ final class BattleScene: SKScene, SKPhysicsContactDelegate {
         guard !isBattlePaused, !isMatchLocked else { return }
 
         matchElapsed += dt
+        activeCullRect = computeViewportCullRect()
 
         updatePlayer(dt: dt)
         updateWaveAndBossCountdown(dt: dt)
@@ -356,8 +426,15 @@ final class BattleScene: SKScene, SKPhysicsContactDelegate {
         updateSmoothCamera(dt: dt)
         cleanupOutOfBoundsProjectiles()
 
+        staticCullTimer += dt
+        if staticCullTimer >= 0.10 {
+            staticCullTimer = 0
+            updateOffscreenStaticCulling()
+        }
+
+        // Throttled 15 Hz (0.0667s) mini-radar refresh isolated from main HUD layout
         radarSyncTimer += dt
-        if radarSyncTimer >= 0.08 {
+        if radarSyncTimer >= (1.0 / 15.0) {
             radarSyncTimer = 0
             syncRadarToHUD()
         }
@@ -380,9 +457,15 @@ final class BattleScene: SKScene, SKPhysicsContactDelegate {
             player.hullAngle += delta * min(1.0, CGFloat(dt) * 14.0)
 
             player.treadDistanceAccum += speed * CGFloat(dt)
-            if player.treadDistanceAccum >= 22.0 {
+            if player.treadDistanceAccum >= 28.0 {
                 player.treadDistanceAccum = 0
-                EffectsFactory.spawnTreadMarks(at: player.position, angle: player.hullAngle, trackHalfSpan: 21.0, in: groundLayer)
+                EffectsFactory.spawnTreadMarks(
+                    at: player.position,
+                    angle: player.hullAngle,
+                    trackHalfSpan: 21.0,
+                    in: groundLayer,
+                    cullRect: activeCullRect
+                )
             }
         } else {
             player.physicsBody?.velocity = .zero
@@ -449,10 +532,8 @@ final class BattleScene: SKScene, SKPhysicsContactDelegate {
 
         switch weaponLevel {
         case 1:
-            // LV.1: Dual-30mm Parallel Straight Rapid Shot
             spawnPlayerShell(angle: aim, muzzle: muzzle, speed: player.bulletSpeed, damage: player.bulletDamage, tier: 1, piercesBrick: false)
         case 2:
-            // LV.2: 3-Way Spread Shot (-14° / 0° HE Center / +14°)
             let spreadRad: CGFloat = 14.0 * .pi / 180.0
             let centerDmg = Int(Double(player.bulletDamage) * 1.15)
             let sideDmg = Int(Double(player.bulletDamage) * 0.90)
@@ -460,7 +541,6 @@ final class BattleScene: SKScene, SKPhysicsContactDelegate {
             spawnPlayerShell(angle: aim - spreadRad, muzzle: muzzle, speed: player.bulletSpeed, damage: sideDmg, tier: 2, piercesBrick: false)
             spawnPlayerShell(angle: aim + spreadRad, muzzle: muzzle, speed: player.bulletSpeed, damage: sideDmg, tier: 2, piercesBrick: false)
         default:
-            // LV.3: 5-Way Heavy High-Energy Brick-Piercing Spread (-24° / -12° / 0° / +12° / +24°)
             let anglesDeg: [CGFloat] = [-24.0, -12.0, 0.0, 12.0, 24.0]
             let heavyDmg = Int(Double(player.bulletDamage) * 1.30)
             for deg in anglesDeg {
@@ -469,8 +549,8 @@ final class BattleScene: SKScene, SKPhysicsContactDelegate {
             }
         }
 
-        EffectsFactory.spawnMuzzleFlash(at: muzzle, aimAngle: aim, in: fxLayer, scale: weaponLevel >= 3 ? 1.35 : (weaponLevel == 2 ? 1.2 : 1.08))
-        EffectsFactory.spawnShellCasing(at: player.shellEjectionPosition(), aimAngle: aim, in: fxLayer)
+        EffectsFactory.spawnMuzzleFlash(at: muzzle, aimAngle: aim, in: fxLayer, scale: weaponLevel >= 3 ? 1.35 : (weaponLevel == 2 ? 1.2 : 1.08), cullRect: activeCullRect)
+        EffectsFactory.spawnShellCasing(at: player.shellEjectionPosition(), aimAngle: aim, in: fxLayer, cullRect: activeCullRect)
         player.playTurretRecoil()
         SoundEngine.shared.play(.playerFire, volume: weaponLevel >= 3 ? 0.86 : 0.76)
         Task { @MainActor in
@@ -490,6 +570,7 @@ final class BattleScene: SKScene, SKPhysicsContactDelegate {
             startPosition: muzzle
         )
         actorLayer.addChild(bullet)
+        activeProjectiles.append(bullet)
     }
 
     // MARK: - Smooth Camera Follow
@@ -608,12 +689,13 @@ final class BattleScene: SKScene, SKPhysicsContactDelegate {
         actorLayer.addChild(enemy)
         enemies.append(enemy)
 
-        EffectsFactory.spawnDeploymentFlash(at: point, in: fxLayer)
+        EffectsFactory.spawnDeploymentFlash(at: point, in: fxLayer, cullRect: activeCullRect)
     }
 
     // MARK: - Player-Prioritized, Bridge-Aware Enemy AI (Protects HQ from Stray Backdoor Shots)
 
     private func updateEnemies(dt: TimeInterval) {
+        let cull = activeCullRect
         for enemy in enemies {
             enemy.fireTimer -= dt
             enemy.aiDecisionTimer -= dt
@@ -630,9 +712,9 @@ final class BattleScene: SKScene, SKPhysicsContactDelegate {
             enemy.hullAngle += delta * min(1.0, CGFloat(dt) * 8.5)
 
             enemy.treadDistanceAccum += speed * CGFloat(dt)
-            if enemy.treadDistanceAccum >= 32.0 {
+            if enemy.treadDistanceAccum >= 40.0 {
                 enemy.treadDistanceAccum = 0
-                EffectsFactory.spawnTreadMarks(at: enemy.position, angle: enemy.hullAngle, trackHalfSpan: 17.0, in: groundLayer)
+                EffectsFactory.spawnTreadMarks(at: enemy.position, angle: enemy.hullAngle, trackHalfSpan: 17.0, in: groundLayer, cullRect: cull)
             }
 
             if enemy.fireTimer <= 0 {
@@ -721,8 +803,9 @@ final class BattleScene: SKScene, SKPhysicsContactDelegate {
             startPosition: muzzle
         )
         actorLayer.addChild(bullet)
+        activeProjectiles.append(bullet)
 
-        EffectsFactory.spawnMuzzleFlash(at: muzzle, aimAngle: aim, in: fxLayer, scale: 0.88)
+        EffectsFactory.spawnMuzzleFlash(at: muzzle, aimAngle: aim, in: fxLayer, scale: 0.88, cullRect: activeCullRect)
         SoundEngine.shared.play(.enemyFire, volume: 0.44)
     }
 
@@ -781,12 +864,13 @@ final class BattleScene: SKScene, SKPhysicsContactDelegate {
 
     private func updateBoss(dt: TimeInterval) {
         guard let boss = bossNode else { return }
+        let cull = activeCullRect
 
         if boss.isEntering {
             boss.treadDistanceAccum += 150 * CGFloat(dt)
-            if boss.treadDistanceAccum >= 26 {
+            if boss.treadDistanceAccum >= 36 {
                 boss.treadDistanceAccum = 0
-                EffectsFactory.spawnTreadMarks(at: boss.position, angle: -.pi / 6.0, trackHalfSpan: 48, in: groundLayer)
+                EffectsFactory.spawnTreadMarks(at: boss.position, angle: -.pi / 6.0, trackHalfSpan: 48, in: groundLayer, cullRect: cull)
             }
             return
         }
@@ -799,9 +883,9 @@ final class BattleScene: SKScene, SKPhysicsContactDelegate {
             let moveDist = hypot(nextPos.x - boss.position.x, nextPos.y - boss.position.y)
             boss.position = nextPos
             boss.treadDistanceAccum += moveDist
-            if boss.treadDistanceAccum >= 28 {
+            if boss.treadDistanceAccum >= 38 {
                 boss.treadDistanceAccum = 0
-                EffectsFactory.spawnTreadMarks(at: boss.position, angle: .pi / 6.0, trackHalfSpan: 46, in: groundLayer)
+                EffectsFactory.spawnTreadMarks(at: boss.position, angle: .pi / 6.0, trackHalfSpan: 46, in: groundLayer, cullRect: cull)
             }
         }
 
@@ -814,15 +898,15 @@ final class BattleScene: SKScene, SKPhysicsContactDelegate {
         let hpFrac = boss.healthFraction
         if hpFrac < 0.65 {
             boss.damageSmokeTimer -= dt
-            let interval: TimeInterval = hpFrac < 0.35 ? 0.13 : 0.28
+            let interval: TimeInterval = hpFrac < 0.35 ? 0.18 : 0.34
             if boss.damageSmokeTimer <= 0 {
                 boss.damageSmokeTimer = interval
                 let ox = CGFloat.random(in: -70...70)
                 let oy = CGFloat.random(in: -44...52)
                 let pt = CGPoint(x: boss.position.x + ox, y: boss.position.y + oy)
-                EffectsFactory.spawnSparks(at: pt, in: fxLayer)
+                EffectsFactory.spawnSparks(at: pt, in: fxLayer, cullRect: cull)
                 if hpFrac < 0.35 {
-                    EffectsFactory.spawnDamageSmoke(at: pt, in: fxLayer)
+                    EffectsFactory.spawnDamageSmoke(at: pt, in: fxLayer, cullRect: cull)
                 }
             }
         }
@@ -876,7 +960,8 @@ final class BattleScene: SKScene, SKPhysicsContactDelegate {
                 startPosition: muzzle
             )
             actorLayer.addChild(shell)
-            EffectsFactory.spawnMuzzleFlash(at: muzzle, aimAngle: angle, in: fxLayer, scale: 1.25)
+            activeProjectiles.append(shell)
+            EffectsFactory.spawnMuzzleFlash(at: muzzle, aimAngle: angle, in: fxLayer, scale: 1.25, cullRect: activeCullRect)
         }
         SoundEngine.shared.play(.enemyFire, volume: 0.82)
     }
@@ -897,15 +982,18 @@ final class BattleScene: SKScene, SKPhysicsContactDelegate {
             startPosition: origin
         )
         actorLayer.addChild(heavyShell)
-        EffectsFactory.spawnMuzzleFlash(at: origin, aimAngle: aim, in: fxLayer, scale: 2.1)
+        activeProjectiles.append(heavyShell)
+        EffectsFactory.spawnMuzzleFlash(at: origin, aimAngle: aim, in: fxLayer, scale: 2.1, cullRect: activeCullRect)
         triggerCameraShake(intensity: 10, duration: 0.28)
         SoundEngine.shared.play(.explosionSmall, volume: 0.92)
     }
 
-    // MARK: - Dynamic 2.5D Y-Sorted Z-Order & Bush Shrouding
+    // MARK: - Dynamic 2.5D Y-Sorted Z-Order (Moving Entities Only — Static Obstacles Use Cached Z)
 
     private func updateDynamicZOrderAndBushes() {
         var vehiclePoints: [CGPoint] = []
+        vehiclePoints.reserveCapacity(enemies.count + 2)
+
         if let p = playerTank {
             p.zPosition = IsoAngleMath.dynamicZ(forY: p.position.y)
             vehiclePoints.append(p.position)
@@ -918,11 +1006,20 @@ final class BattleScene: SKScene, SKPhysicsContactDelegate {
             b.zPosition = IsoAngleMath.dynamicZ(forY: b.position.y, bias: 14)
             vehiclePoints.append(b.position)
         }
+
+        // Prune expired pickups & sort active ones
+        pickups.removeAll { $0.parent == nil }
         for pk in pickups {
             pk.zPosition = IsoAngleMath.dynamicZ(forY: pk.position.y, bias: -6)
         }
 
-        for bush in bushes {
+        // Sort moving projectiles by live Y so shells pass cleanly behind/in front of static ruins
+        for bullet in activeProjectiles where bullet.parent != nil {
+            bullet.zPosition = IsoAngleMath.dynamicZ(forY: bullet.position.y, bias: 85)
+        }
+
+        // Only evaluate visible bushes near the camera
+        for bush in bushes where !bush.isHidden {
             let inside = vehiclePoints.contains {
                 hypot($0.x - bush.position.x, $0.y - bush.position.y) < 78.0
             }
@@ -952,7 +1049,7 @@ final class BattleScene: SKScene, SKPhysicsContactDelegate {
                let eb = sorted.1.node as? ProjectileNode,
                !eb.isHeavyShell,
                pb.consumeHit(), eb.consumeHit() {
-                EffectsFactory.spawnSparks(at: contact.contactPoint, in: fxLayer)
+                EffectsFactory.spawnSparks(at: contact.contactPoint, in: fxLayer, cullRect: activeCullRect)
                 pb.removeFromParent()
                 eb.removeFromParent()
             }
@@ -982,6 +1079,7 @@ final class BattleScene: SKScene, SKPhysicsContactDelegate {
             bullet.removeFromParent()
             return
         }
+        let cull = activeCullRect
 
         // LV.3 High-Energy Plasma Shells pierce straight through red-brick ruins without being consumed!
         if bullet.isPlayerOwned && bullet.piercesBrick && targetBody.categoryBitMask == PhysicsCategory.brick {
@@ -989,9 +1087,9 @@ final class BattleScene: SKScene, SKPhysicsContactDelegate {
                 let collapsed = structure.applyDamage(3)
                 SoundEngine.shared.play(.brickHit, volume: 0.62)
                 if collapsed {
-                    EffectsFactory.spawnExplosion(at: structure.position, in: fxLayer, scale: 1.05)
+                    EffectsFactory.spawnExplosion(at: structure.position, in: fxLayer, scale: 1.05, cullRect: cull)
                 } else {
-                    EffectsFactory.spawnSparks(at: point, in: fxLayer, color: UIColor(red: 0.25, green: 0.88, blue: 1.0, alpha: 1.0))
+                    EffectsFactory.spawnSparks(at: point, in: fxLayer, color: UIColor(red: 0.25, green: 0.88, blue: 1.0, alpha: 1.0), cullRect: cull)
                 }
             }
             return
@@ -1001,11 +1099,11 @@ final class BattleScene: SKScene, SKPhysicsContactDelegate {
 
         switch targetBody.categoryBitMask {
         case PhysicsCategory.worldBorder:
-            EffectsFactory.spawnSparks(at: point, in: fxLayer)
+            EffectsFactory.spawnSparks(at: point, in: fxLayer, cullRect: cull)
             bullet.removeFromParent()
 
         case PhysicsCategory.steel:
-            EffectsFactory.spawnSparks(at: point, in: fxLayer, color: .white)
+            EffectsFactory.spawnSparks(at: point, in: fxLayer, color: .white, cullRect: cull)
             SoundEngine.shared.play(.ricochet, volume: bullet.isPlayerOwned ? 0.65 : 0.35)
             bullet.removeFromParent()
 
@@ -1015,9 +1113,9 @@ final class BattleScene: SKScene, SKPhysicsContactDelegate {
                 let collapsed = structure.applyDamage(dmg)
                 SoundEngine.shared.play(.brickHit, volume: 0.58)
                 if collapsed {
-                    EffectsFactory.spawnExplosion(at: structure.position, in: fxLayer, scale: 1.0)
+                    EffectsFactory.spawnExplosion(at: structure.position, in: fxLayer, scale: 1.0, cullRect: cull)
                 } else {
-                    EffectsFactory.spawnSparks(at: point, in: fxLayer, color: UIColor(red: 0.88, green: 0.50, blue: 0.28, alpha: 1.0))
+                    EffectsFactory.spawnSparks(at: point, in: fxLayer, color: UIColor(red: 0.88, green: 0.50, blue: 0.28, alpha: 1.0), cullRect: cull)
                 }
             }
             bullet.removeFromParent()
@@ -1028,7 +1126,7 @@ final class BattleScene: SKScene, SKPhysicsContactDelegate {
                 return
             }
             bullet.removeFromParent()
-            EffectsFactory.spawnSparks(at: point, in: fxLayer)
+            EffectsFactory.spawnSparks(at: point, in: fxLayer, cullRect: cull)
             if enemy.takeDamage(bullet.damage) {
                 destroyEnemy(enemy, allowDrop: true)
             } else {
@@ -1041,7 +1139,7 @@ final class BattleScene: SKScene, SKPhysicsContactDelegate {
                 return
             }
             bullet.removeFromParent()
-            EffectsFactory.spawnSparks(at: point, in: fxLayer)
+            EffectsFactory.spawnSparks(at: point, in: fxLayer, cullRect: cull)
             if boss.isEntering {
                 SoundEngine.shared.play(.ricochet, volume: 0.5)
                 return
@@ -1065,7 +1163,7 @@ final class BattleScene: SKScene, SKPhysicsContactDelegate {
             bullet.removeFromParent()
             guard !player.isInvincible else { return }
             let destroyed = player.takeDamage(bullet.damage)
-            EffectsFactory.spawnExplosion(at: point, in: fxLayer, scale: bullet.isHeavyShell ? 1.35 : 0.78)
+            EffectsFactory.spawnExplosion(at: point, in: fxLayer, scale: bullet.isHeavyShell ? 1.35 : 0.78, cullRect: cull)
             triggerCameraShake(intensity: bullet.isHeavyShell ? 13 : 6.5, duration: 0.22)
             SoundEngine.shared.play(.explosionSmall, volume: 0.74)
 
@@ -1083,7 +1181,7 @@ final class BattleScene: SKScene, SKPhysicsContactDelegate {
             if !bullet.isPlayerOwned, let hq = hqNode, !hq.isDestroyed, !hq.isInvincible {
                 let destroyed = hq.takeDamage(bullet.damage)
                 let hqNow = hq.health
-                EffectsFactory.spawnSparks(at: point, in: fxLayer, color: .orange)
+                EffectsFactory.spawnSparks(at: point, in: fxLayer, color: .orange, cullRect: cull)
                 EffectsFactory.spawnFloatingText("-\(bullet.damage) HQ", at: CGPoint(x: hq.position.x, y: hq.position.y + 44), color: UIColor(red: 1.0, green: 0.45, blue: 0.16, alpha: 1.0), in: fxLayer)
                 SoundEngine.shared.play(.brickHit, volume: 0.72)
 
@@ -1098,7 +1196,7 @@ final class BattleScene: SKScene, SKPhysicsContactDelegate {
                     triggerDefeat(reason: "COMMAND HQ DESTROYED", explosionPoint: hq.position)
                 }
             } else {
-                EffectsFactory.spawnSparks(at: point, in: fxLayer, color: .yellow)
+                EffectsFactory.spawnSparks(at: point, in: fxLayer, color: .yellow, cullRect: cull)
                 SoundEngine.shared.play(.ricochet, volume: 0.45)
             }
 
@@ -1265,14 +1363,19 @@ final class BattleScene: SKScene, SKPhysicsContactDelegate {
         lockReticleNode?.isHidden = true
 
         // 3. Immediately obliterate ALL hostile projectiles & ALL residual enemy units on the entire battlefield!
-        actorLayer.enumerateChildNodes(withName: "enemy_bullet") { node, _ in
-            EffectsFactory.spawnSparks(at: node.position, in: self.fxLayer)
-            node.removeFromParent()
+        let cull = activeCullRect
+        activeProjectiles.removeAll { bullet in
+            if !bullet.isPlayerOwned {
+                EffectsFactory.spawnSparks(at: bullet.position, in: self.fxLayer, cullRect: cull)
+                bullet.removeFromParent()
+                return true
+            }
+            return bullet.parent == nil
         }
         let residualEnemies = enemies
         enemies.removeAll()
         for enemy in residualEnemies {
-            EffectsFactory.spawnExplosion(at: enemy.position, in: fxLayer, scale: 0.95)
+            EffectsFactory.spawnExplosion(at: enemy.position, in: fxLayer, scale: 0.95, cullRect: cull)
             enemy.removeFromParent()
         }
 
@@ -1356,22 +1459,26 @@ final class BattleScene: SKScene, SKPhysicsContactDelegate {
         }
     }
 
-    // MARK: - Cleanup & Radar Telemetry
+    // MARK: - O(k) Projectile Cleanup & Throttled 15 Hz Isolated Radar Telemetry
 
     private func cleanupOutOfBoundsProjectiles() {
         let margin: CGFloat = 90
-        for name in ["player_bullet", "enemy_bullet"] {
-            actorLayer.enumerateChildNodes(withName: name) { node, _ in
-                if node.position.x < -margin || node.position.x > self.worldSize.width + margin ||
-                    node.position.y < -margin || node.position.y > self.worldSize.height + margin {
-                    node.removeFromParent()
-                }
+        let maxW = worldSize.width + margin
+        let maxH = worldSize.height + margin
+        activeProjectiles.removeAll { node in
+            if node.parent == nil { return true }
+            if node.position.x < -margin || node.position.x > maxW ||
+                node.position.y < -margin || node.position.y > maxH {
+                node.removeFromParent()
+                return true
             }
+            return false
         }
     }
 
     private func syncRadarToHUD() {
         var blips: [RadarBlip] = []
+        blips.reserveCapacity(enemies.count + pickups.count + 3)
         let w = max(1, worldSize.width)
         let h = max(1, worldSize.height)
 
@@ -1398,17 +1505,24 @@ final class BattleScene: SKScene, SKPhysicsContactDelegate {
             let (nx, ny) = norm(boss.position)
             blips.append(RadarBlip(id: "boss", normalizedX: nx, normalizedY: ny, kind: .boss))
         }
-        for (idx, pickup) in pickups.enumerated() {
+        for (idx, pickup) in pickups.enumerated() where pickup.parent != nil {
             let (nx, ny) = norm(pickup.position)
             blips.append(RadarBlip(id: "p_\(idx)", normalizedX: nx, normalizedY: ny, kind: .pickup))
         }
 
-        let countdown = bossCountdownRemaining
-        let elapsed = matchElapsed
+        // Only publish bossCountdown to main HUD when the displayed whole second changes (1 Hz)
+        let wholeSec = max(0, Int(ceil(bossCountdownRemaining)))
+        let shouldUpdateClock = (wholeSec != lastPublishedCountdownSec)
+        if shouldUpdateClock {
+            lastPublishedCountdownSec = wholeSec
+        }
+        let countdownSnap = bossCountdownRemaining
+
         Task { @MainActor in
-            self.hudState?.radarBlips = blips
-            self.hudState?.bossCountdown = countdown
-            self.hudState?.elapsedSeconds = elapsed
+            self.hudState?.radarState.blips = blips
+            if shouldUpdateClock {
+                self.hudState?.bossCountdown = countdownSnap
+            }
         }
     }
 }

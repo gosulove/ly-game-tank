@@ -237,6 +237,13 @@ struct RadarBlip: Identifiable {
     let kind: RadarBlipKind
 }
 
+// MARK: - Isolated 15Hz Mini-Radar State (Prevents Full HUD Re-Renders)
+
+@MainActor
+final class RadarHUDState: ObservableObject {
+    @Published var blips: [RadarBlip] = []
+}
+
 // MARK: - Shared HUD Observable State
 
 @MainActor
@@ -268,7 +275,9 @@ final class GameHUDState: ObservableObject {
 
     @Published var isMuted: Bool = false
     @Published var isDebugEnabled: Bool = false
-    @Published var radarBlips: [RadarBlip] = []
+
+    /// Separate observable object updated at 15 Hz so only MiniRadarView invalidates.
+    let radarState = RadarHUDState()
 
     var formattedBossCountdown: String {
         let clamped = max(0, Int(ceil(bossCountdown)))
@@ -311,7 +320,7 @@ final class GameHUDState: ObservableObject {
         enemiesDestroyed = 0
         elapsedSeconds = 0.0
         outcome = .playing
-        radarBlips = []
+        radarState.blips = []
     }
 }
 

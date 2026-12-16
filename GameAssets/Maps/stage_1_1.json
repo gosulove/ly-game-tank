@@ -40,24 +40,24 @@
     "laneWidth": 178,
     "segments": [
       {
-        "startX": 104,
-        "startY": 245,
-        "endX": 2096,
-        "endY": 1395,
+        "startX": -285.6,
+        "startY": 20.0,
+        "endX": 2485.6,
+        "endY": 1620.0,
         "width": 178
       },
       {
-        "startX": 104,
-        "startY": 1395,
-        "endX": 1410,
-        "endY": 641,
+        "startX": -285.6,
+        "startY": 1620.0,
+        "endX": 1410.0,
+        "endY": 641.0,
         "width": 178
       },
       {
-        "startX": 780,
-        "startY": 1565,
-        "endX": 1620,
-        "endY": 1080,
+        "startX": 346.9,
+        "startY": 1815.0,
+        "endX": 1585.2,
+        "endY": 1100.1,
         "width": 156
       }
     ],
@@ -92,16 +92,16 @@
     "originX": 728,
     "originY": 1035,
     "angleDeg": 30.0,
-    "length": 2800,
+    "length": 4200,
     "width": 132,
     "bridges": [
       {
         "offsetAlongCanal": 0,
-        "width": 204
+        "width": 236
       },
       {
         "offsetAlongCanal": 560,
-        "width": 184
+        "width": 210
       }
     ]
   },

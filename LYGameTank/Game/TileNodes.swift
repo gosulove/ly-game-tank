@@ -1,24 +1,52 @@
 import SpriteKit
+import UIKit
 
-// MARK: - Unified 45° Isometric (±30° Screen Axis) Battlefield Environment Builder
+// MARK: - Unified 45° Isometric (±30° Screen Axis) Static-Baked Battlefield Environment Builder
 
 enum IsometricEnvironmentBuilder {
 
+    /// Cached lightweight sprite texture for animated water shimmer streaks (replaces 60+ SKShapeNodes).
+    private static let waterGlintTexture: SKTexture = {
+        let size = CGSize(width: 84, height: 8)
+        let renderer = UIGraphicsImageRenderer(size: size)
+        let image = renderer.image { ctx in
+            let cg = ctx.cgContext
+            let rect = CGRect(origin: .zero, size: size).insetBy(dx: 2, dy: 2)
+            let path = UIBezierPath(roundedRect: rect, cornerRadius: 2.0)
+            UIColor(red: 0.50, green: 0.80, blue: 0.92, alpha: 0.55).setFill()
+            cg.addPath(path.cgPath)
+            cg.fillPath()
+        }
+        let tex = SKTexture(image: image)
+        tex.filteringMode = .linear
+        return tex
+    }()
+
+    /// Builds all static battlefield layers into a temporary offscreen container and bakes them via
+    /// `SKView.texture(from:crop:)` into a single `SKSpriteNode` (reducing ~490 nodes to 1), while
+    /// keeping only lightweight batched water glints and returning static decorative props for culling.
+    @discardableResult
     static func buildGroundAndRoads(
         stage: StageMapData,
+        view: SKView?,
         groundLayer: SKNode,
         physicsLayer: SKNode,
         actorLayer: SKNode
-    ) {
+    ) -> [SKNode] {
         let worldW = CGFloat(stage.worldWidth)
         let worldH = CGFloat(stage.worldHeight)
+        let bakePad: CGFloat = 360.0
+        let bakeRect = CGRect(x: -bakePad, y: -bakePad, width: worldW + bakePad * 2.0, height: worldH + bakePad * 2.0)
+
+        let bakeContainer = SKNode()
+
+        // 1. Tiled tactical earth ground covering full baked canvas
         let groundTex = AssetManager.shared.tileTexture(named: "tile_ground", fallbackSize: CGSize(width: 256, height: 256))
         let tileSpan: CGFloat = 256
-
-        let minX = -512
-        let maxX = Int(worldW) + 512
-        let minY = -512
-        let maxY = Int(worldH) + 512
+        let minX = Int(floor(bakeRect.minX / tileSpan) * tileSpan)
+        let maxX = Int(ceil(bakeRect.maxX / tileSpan) * tileSpan)
+        let minY = Int(floor(bakeRect.minY / tileSpan) * tileSpan)
+        let maxY = Int(ceil(bakeRect.maxY / tileSpan) * tileSpan)
 
         var y = minY
         while y < maxY {
@@ -27,83 +55,172 @@ enum IsometricEnvironmentBuilder {
                 let patch = SKSpriteNode(texture: groundTex, size: CGSize(width: tileSpan + 2, height: tileSpan + 2))
                 patch.position = CGPoint(x: CGFloat(x) + tileSpan * 0.5, y: CGFloat(y) + tileSpan * 0.5)
                 patch.zPosition = 0
-                groundLayer.addChild(patch)
+                bakeContainer.addChild(patch)
                 x += Int(tileSpan)
             }
             y += Int(tileSpan)
         }
 
-        // Subtle battlefield tactical perimeter line
+        // 2. Subtle battlefield tactical perimeter boundary line
         let borderRect = SKShapeNode(rect: CGRect(x: 0, y: 0, width: worldW, height: worldH))
         borderRect.strokeColor = UIColor(red: 0.90, green: 0.32, blue: 0.0, alpha: 0.35)
         borderRect.lineWidth = 5
         borderRect.fillColor = .clear
         borderRect.zPosition = 8
-        groundLayer.addChild(borderRect)
+        bakeContainer.addChild(borderRect)
 
-        // Two-lane weathered asphalt urban roads aligned strictly to ±30° isometric axes
+        // Compute dash-exclusion zones (crossroads, T-junctions & bridges) so yellow stripes never bleed over seams
         let plazaCenter = stage.roads.intersectionCenter.cgPoint
+        var dashExclusions: [(CGPoint, CGFloat)] = [(plazaCenter, CGFloat(stage.roads.laneWidth) * 1.15)]
+
+        let canalAngleRad = CGFloat(stage.canal.angleDeg) * .pi / 180.0
+        let canalCos = cos(canalAngleRad)
+        let canalSin = sin(canalAngleRad)
+        for bridge in stage.canal.bridges {
+            let off = CGFloat(bridge.offsetAlongCanal)
+            let bPos = CGPoint(
+                x: CGFloat(stage.canal.originX) + off * canalCos,
+                y: CGFloat(stage.canal.originY) + off * canalSin
+            )
+            dashExclusions.append((bPos, max(CGFloat(stage.canal.width) * 0.95, CGFloat(bridge.width) * 0.72)))
+        }
+
+        // Detect T-junctions where a secondary road terminates on the primary avenue (e.g. Road 2 -> Road 0)
+        var tJunctions: [(center: CGPoint, mainWidth: CGFloat, branchWidth: CGFloat)] = []
+        if let mainRoad = stage.roads.segments.first, stage.roads.segments.count >= 3 {
+            let mainA = CGPoint(x: mainRoad.startX, y: mainRoad.startY)
+            let mainB = CGPoint(x: mainRoad.endX, y: mainRoad.endY)
+            for seg in stage.roads.segments.dropFirst(2) {
+                let endPt = CGPoint(x: seg.endX, y: seg.endY)
+                if pointDistanceToSegment(endPt, a: mainA, b: mainB) < 12.0 {
+                    tJunctions.append((endPt, CGFloat(mainRoad.width), CGFloat(seg.width)))
+                    dashExclusions.append((endPt, CGFloat(mainRoad.width) * 0.95))
+                }
+            }
+        }
+
+        // 3. Two-lane weathered asphalt urban roads aligned strictly to ±30° isometric axes
         for seg in stage.roads.segments {
             addAsphaltRoadSegment(
                 from: CGPoint(x: seg.startX, y: seg.startY),
                 to: CGPoint(x: seg.endX, y: seg.endY),
                 width: CGFloat(seg.width),
-                intersectionCenter: plazaCenter,
-                into: groundLayer
+                exclusions: dashExclusions,
+                into: bakeContainer
             )
         }
 
-        // Exact geometric intersection parallelogram joining Avenue A (+30°) & Avenue B (-30°) cleanly (zero black hexagon!)
+        // 4. Seamless ±30° main crossroads parallelogram & upper-right T-junction transition caps
         addCleanCrossroadsIntersection(
             center: plazaCenter,
             laneWidth: CGFloat(stage.roads.laneWidth),
-            into: groundLayer
+            into: bakeContainer
         )
+        for tj in tJunctions {
+            addCleanRoadTJunction(
+                center: tj.center,
+                mainWidth: tj.mainWidth,
+                branchWidth: tj.branchWidth,
+                into: bakeContainer
+            )
+        }
 
-        // 4 Crisp White Parallel Zebra Crosswalks + Stop Bars outside intersection box
+        // 5. Crisp white parallel zebra crosswalks outside intersection box
         for cw in stage.roads.crosswalks {
             addZebraCrosswalk(
                 at: CGPoint(x: cw.x, y: cw.y),
                 angleDeg: CGFloat(cw.angleDeg),
                 width: CGFloat(cw.width),
-                into: groundLayer
+                into: bakeContainer
             )
         }
 
-        // Strictly 45°-Isometric (+30° screen axis) Water Canal + Perpendicular Concrete Bridges!
-        buildAngledCanalAndBridges(stage: stage, groundLayer: groundLayer, physicsLayer: physicsLayer)
+        // 6. Strictly 45°-Isometric (+30° axis) Water Canal base + Flush 60°-Projected Concrete Bridges
+        buildAngledCanalAndBridges(
+            stage: stage,
+            staticBakeLayer: bakeContainer,
+            liveWaterLayer: groundLayer,
+            physicsLayer: physicsLayer
+        )
 
-        // Scorched blast craters
+        // 7. Scorched static blast craters baked directly into the terrain texture
         let craterTex = AssetManager.shared.tileTexture(named: "prop_crater", fallbackSize: CGSize(width: 128, height: 128))
         for crater in stage.craters {
             let sz = 116.0 * CGFloat(crater.scale)
             let node = SKSpriteNode(texture: craterTex, size: CGSize(width: sz, height: sz))
             node.position = CGPoint(x: crater.x, y: crater.y)
             node.zPosition = 46
-            groundLayer.addChild(node)
+            bakeContainer.addChild(node)
         }
 
-        // Decorative weathered oil drums & roadside debris props (Y-sorted on actor layer)
+        // 8. One-shot offscreen bake of the entire static background into ONE single SKTexture sprite
+        if let skView = view, let bakedTexture = bakeStaticLayer(bakeContainer, cropRect: bakeRect, in: skView) {
+            let bakedSprite = SKSpriteNode(texture: bakedTexture, size: bakeRect.size)
+            bakedSprite.position = CGPoint(x: bakeRect.midX, y: bakeRect.midY)
+            bakedSprite.zPosition = 0
+            bakedSprite.name = "baked_static_battlefield"
+            groundLayer.addChild(bakedSprite)
+            bakeContainer.removeAllChildren()
+        } else {
+            // Safe fallback if SKView is unavailable during headless initialization
+            bakeContainer.zPosition = 0
+            groundLayer.addChild(bakeContainer)
+        }
+
+        // 9. Static weathered oil drums on actorLayer (cached static Z-order, returned for viewport culling)
+        var staticDecorNodes: [SKNode] = []
         if let barrels = stage.barrels {
             let barrelTex = AssetManager.shared.tileTexture(named: "prop_barrel", fallbackSize: CGSize(width: 68, height: 68))
             for pt in barrels {
                 let barrel = SKSpriteNode(texture: barrelTex, size: CGSize(width: 66, height: 66))
                 barrel.position = pt.cgPoint
                 barrel.zPosition = IsoAngleMath.dynamicZ(forY: pt.cgPoint.y, bias: -8)
+                barrel.name = "static_barrel"
                 actorLayer.addChild(barrel)
+                staticDecorNodes.append(barrel)
             }
         }
+        return staticDecorNodes
+    }
+
+    /// Renders `container` into a single GPU-friendly `SKTexture` capped at 3840px wide so both
+    /// iPhone 16 (@3x) and iPad (@2x) stay crisp while consuming minimal VRAM and 1 single draw call.
+    private static func bakeStaticLayer(_ container: SKNode, cropRect: CGRect, in view: SKView) -> SKTexture? {
+        let detectedScale = view.window?.screen.scale ?? view.traitCollection.displayScale
+        let screenScale = detectedScale > 0 ? detectedScale : 2.0
+        let maxPixelDimension: CGFloat = 3840.0
+        let rawMaxPx = max(cropRect.width, cropRect.height) * screenScale
+        let bakeScale = min(1.0, maxPixelDimension / max(1.0, rawMaxPx))
+
+        let scaledRoot = SKNode()
+        container.setScale(bakeScale)
+        scaledRoot.addChild(container)
+
+        let scaledCrop = CGRect(
+            x: cropRect.origin.x * bakeScale,
+            y: cropRect.origin.y * bakeScale,
+            width: cropRect.size.width * bakeScale,
+            height: cropRect.size.height * bakeScale
+        )
+        let baked = view.texture(from: scaledRoot, crop: scaledCrop)
+        baked?.filteringMode = .linear
+        return baked
+    }
+
+    private static func pointDistanceToSegment(_ pt: CGPoint, a: CGPoint, b: CGPoint) -> CGFloat {
+        let dx = b.x - a.x
+        let dy = b.y - a.y
+        let l2 = max(1.0, dx * dx + dy * dy)
+        let t = max(0.0, min(1.0, ((pt.x - a.x) * dx + (pt.y - a.y) * dy) / l2))
+        return hypot(pt.x - (a.x + t * dx), pt.y - (a.y + t * dy))
     }
 
     private static func addCleanCrossroadsIntersection(center: CGPoint, laneWidth: CGFloat, into layer: SKNode) {
-        // Exact ±30° isometric unit vectors
         let eAx: CGFloat = 0.8660254
         let eAy: CGFloat = 0.5
         let eBx: CGFloat = -0.8660254
         let eBy: CGFloat = 0.5
 
-        // Half-length along each axis so parallelogram edges align flush with the two 178pt-wide road edges:
-        // halfAxis = (laneWidth / 2) / sin(60°)
         let halfAxis = (laneWidth * 0.5) / 0.8660254
         let curbHalf = ((laneWidth + 22) * 0.5) / 0.8660254
 
@@ -117,7 +234,6 @@ enum IsometricEnvironmentBuilder {
             return p
         }
 
-        // Clean gray concrete sidewalk corner curb aprons at all 4 corners
         let curbPatch = SKShapeNode(path: makeDiamond(h: curbHalf))
         curbPatch.fillColor = UIColor(red: 0.50, green: 0.48, blue: 0.44, alpha: 1.0)
         curbPatch.strokeColor = UIColor(red: 0.22, green: 0.22, blue: 0.21, alpha: 0.9)
@@ -125,14 +241,12 @@ enum IsometricEnvironmentBuilder {
         curbPatch.zPosition = 16
         layer.addChild(curbPatch)
 
-        // Seamless weathered asphalt center box (covers curb seams cleanly, no dark rim!)
         let asphaltBox = SKShapeNode(path: makeDiamond(h: halfAxis + 1.5))
         asphaltBox.fillColor = UIColor(red: 0.23, green: 0.24, blue: 0.25, alpha: 1.0)
         asphaltBox.strokeColor = .clear
         asphaltBox.zPosition = 20
         layer.addChild(asphaltBox)
 
-        // Subtle manhole cover & faint tire wear center mark
         let manhole = SKShapeNode(ellipseOf: CGSize(width: 24, height: 15))
         manhole.position = center
         manhole.fillColor = UIColor(red: 0.17, green: 0.18, blue: 0.19, alpha: 0.9)
@@ -142,11 +256,56 @@ enum IsometricEnvironmentBuilder {
         layer.addChild(manhole)
     }
 
+    /// Seamlessly blends a -30° branch road terminating into the +30° main avenue, eliminating
+    /// protruding diagonal curb stubs and keeping the outer lower-right curb unbroken.
+    private static func addCleanRoadTJunction(center: CGPoint, mainWidth: CGFloat, branchWidth: CGFloat, into layer: SKNode) {
+        let eAx: CGFloat = 0.8660254
+        let eAy: CGFloat = 0.5
+        let eBx: CGFloat = -0.8660254
+        let eBy: CGFloat = 0.5
+
+        let halfAlongA = (branchWidth * 0.5) / 0.8660254 + 6.0
+        let halfAlongB = (mainWidth * 0.5) / 0.8660254 + 2.0
+
+        let asphaltPath = CGMutablePath()
+        asphaltPath.move(to: CGPoint(x: center.x - halfAlongA * eAx - halfAlongB * eBx, y: center.y - halfAlongA * eAy - halfAlongB * eBy))
+        asphaltPath.addLine(to: CGPoint(x: center.x + halfAlongA * eAx - halfAlongB * eBx, y: center.y + halfAlongA * eAy - halfAlongB * eBy))
+        asphaltPath.addLine(to: CGPoint(x: center.x + halfAlongA * eAx + (halfAlongB + 26.0) * eBx, y: center.y + halfAlongA * eAy + (halfAlongB + 26.0) * eBy))
+        asphaltPath.addLine(to: CGPoint(x: center.x - halfAlongA * eAx + (halfAlongB + 26.0) * eBx, y: center.y - halfAlongA * eAy + (halfAlongB + 26.0) * eBy))
+        asphaltPath.closeSubpath()
+
+        let asphaltCap = SKShapeNode(path: asphaltPath)
+        asphaltCap.fillColor = UIColor(red: 0.23, green: 0.24, blue: 0.25, alpha: 1.0)
+        asphaltCap.strokeColor = .clear
+        asphaltCap.zPosition = 20
+        layer.addChild(asphaltCap)
+
+        // Restore unbroken concrete curb along the lower-right side of the main +30° avenue
+        let curbOffset = (mainWidth * 0.5 + 5.5) / 0.8660254
+        let curbHalfH: CGFloat = 6.5 / 0.8660254
+        let curbLen = halfAlongA + 18.0
+        let cx = center.x - curbOffset * eBx
+        let cy = center.y - curbOffset * eBy
+        let curbPath = CGMutablePath()
+        curbPath.move(to: CGPoint(x: cx - curbLen * eAx - curbHalfH * eBx, y: cy - curbLen * eAy - curbHalfH * eBy))
+        curbPath.addLine(to: CGPoint(x: cx + curbLen * eAx - curbHalfH * eBx, y: cy + curbLen * eAy - curbHalfH * eBy))
+        curbPath.addLine(to: CGPoint(x: cx + curbLen * eAx + curbHalfH * eBx, y: cy + curbLen * eAy + curbHalfH * eBy))
+        curbPath.addLine(to: CGPoint(x: cx - curbLen * eAx + curbHalfH * eBx, y: cy - curbLen * eAy + curbHalfH * eBy))
+        curbPath.closeSubpath()
+
+        let curbStrip = SKShapeNode(path: curbPath)
+        curbStrip.fillColor = UIColor(red: 0.50, green: 0.48, blue: 0.44, alpha: 1.0)
+        curbStrip.strokeColor = UIColor(red: 0.18, green: 0.18, blue: 0.18, alpha: 0.90)
+        curbStrip.lineWidth = 1.8
+        curbStrip.zPosition = 21
+        layer.addChild(curbStrip)
+    }
+
     private static func addAsphaltRoadSegment(
         from a: CGPoint,
         to b: CGPoint,
         width: CGFloat,
-        intersectionCenter: CGPoint,
+        exclusions: [(CGPoint, CGFloat)],
         into layer: SKNode
     ) {
         let dx = b.x - a.x
@@ -165,18 +324,21 @@ enum IsometricEnvironmentBuilder {
         curbShadow.position = CGPoint(x: 0, y: -3)
         curbShadow.fillColor = UIColor(white: 0.0, alpha: 0.26)
         curbShadow.strokeColor = .clear
+        curbShadow.zPosition = 0.0
         container.addChild(curbShadow)
 
         let curb = SKShapeNode(rectOf: CGSize(width: length, height: width + 22))
         curb.fillColor = UIColor(red: 0.50, green: 0.48, blue: 0.44, alpha: 1.0)
         curb.strokeColor = UIColor(red: 0.18, green: 0.18, blue: 0.18, alpha: 0.95)
         curb.lineWidth = 2.2
+        curb.zPosition = 0.1
         container.addChild(curb)
 
-        // Weathered urban asphalt driving lanes (consistent tone matching intersection box!)
+        // Weathered urban asphalt driving lanes (consistent tone matching intersection & T-junction)
         let asphalt = SKShapeNode(rectOf: CGSize(width: length, height: width))
         asphalt.fillColor = UIColor(red: 0.23, green: 0.24, blue: 0.25, alpha: 1.0)
         asphalt.strokeColor = .clear
+        asphalt.zPosition = 0.2
         container.addChild(asphalt)
 
         // Subtle dark tire wear tracks along both lanes
@@ -185,6 +347,7 @@ enum IsometricEnvironmentBuilder {
             rut.position = CGPoint(x: 0, y: laneY)
             rut.fillColor = UIColor(red: 0.17, green: 0.18, blue: 0.19, alpha: 0.40)
             rut.strokeColor = .clear
+            rut.zPosition = 0.3
             container.addChild(rut)
         }
 
@@ -194,29 +357,32 @@ enum IsometricEnvironmentBuilder {
             edge.position = CGPoint(x: 0, y: side * (width * 0.45))
             edge.fillColor = UIColor(red: 0.90, green: 0.88, blue: 0.82, alpha: 0.46)
             edge.strokeColor = .clear
+            edge.zPosition = 0.4
             container.addChild(edge)
         }
 
-        // Double-yellow center road divider lines (skipping right through the intersection plaza!)
+        // Double-yellow center road divider lines (baked into one combined CGPath!)
         let cosA = cos(angle)
         let sinA = sin(angle)
         let dashStep: CGFloat = 46
+        let dashesPath = CGMutablePath()
         var cursor = -length * 0.48
         while cursor < length * 0.48 {
             let worldX = mid.x + cursor * cosA
             let worldY = mid.y + cursor * sinA
-            // Keep center intersection box free of yellow stripes
-            if hypot(worldX - intersectionCenter.x, worldY - intersectionCenter.y) > width * 1.15 {
+            let excluded = exclusions.contains { hypot(worldX - $0.0.x, worldY - $0.0.y) <= $0.1 }
+            if !excluded {
                 for dyLine: CGFloat in [-3.5, 3.5] {
-                    let stripe = SKShapeNode(rectOf: CGSize(width: 38, height: 3.0), cornerRadius: 0.8)
-                    stripe.position = CGPoint(x: cursor, y: dyLine)
-                    stripe.fillColor = UIColor(red: 0.94, green: 0.76, blue: 0.22, alpha: 0.84)
-                    stripe.strokeColor = .clear
-                    container.addChild(stripe)
+                    dashesPath.addRect(CGRect(x: cursor - 19, y: dyLine - 1.5, width: 38, height: 3.0))
                 }
             }
             cursor += dashStep
         }
+        let dashesNode = SKShapeNode(path: dashesPath)
+        dashesNode.fillColor = UIColor(red: 0.94, green: 0.76, blue: 0.22, alpha: 0.84)
+        dashesNode.strokeColor = .clear
+        dashesNode.zPosition = 0.5
+        container.addChild(dashesNode)
 
         layer.addChild(container)
     }
@@ -227,44 +393,70 @@ enum IsometricEnvironmentBuilder {
         holder.zRotation = angleDeg * .pi / 180.0
         holder.zPosition = 23
 
-        // Crisp parallel white zebra bars
         let stripeCount = 6
         let spacing = width / CGFloat(stripeCount)
+        let path = CGMutablePath()
         for i in 0..<stripeCount {
             let yOffset = -width * 0.5 + (CGFloat(i) + 0.5) * spacing
-            let stripe = SKShapeNode(rectOf: CGSize(width: 32, height: spacing * 0.50), cornerRadius: 1.5)
-            stripe.position = CGPoint(x: 0, y: yOffset)
-            stripe.fillColor = UIColor(red: 0.93, green: 0.91, blue: 0.86, alpha: 0.86)
-            stripe.strokeColor = .clear
-            holder.addChild(stripe)
+            let h = spacing * 0.50
+            path.addRoundedRect(in: CGRect(x: -16, y: yOffset - h * 0.5, width: 32, height: h), cornerWidth: 1.5, cornerHeight: 1.5)
         }
+        let stripes = SKShapeNode(path: path)
+        stripes.fillColor = UIColor(red: 0.93, green: 0.91, blue: 0.86, alpha: 0.86)
+        stripes.strokeColor = .clear
+        holder.addChild(stripes)
         layer.addChild(holder)
     }
 
-    /// Builds a strictly 45°-isometric (+30° axis) shimmering water canal with angled concrete retaining walls
-    /// and perpendicular (-30° axis) reinforced concrete bridges with cast shadows and guardrails.
-    private static func buildAngledCanalAndBridges(stage: StageMapData, groundLayer: SKNode, physicsLayer: SKNode) {
+    /// Builds the static +30° canal embankments & flush 60°-projected concrete bridges into `staticBakeLayer`,
+    /// spawns only lightweight batched water glints into `liveWaterLayer`, and adds collision bodies into `physicsLayer`.
+    private static func buildAngledCanalAndBridges(
+        stage: StageMapData,
+        staticBakeLayer: SKNode,
+        liveWaterLayer: SKNode,
+        physicsLayer: SKNode
+    ) {
         let canal = stage.canal
         let origin = CGPoint(x: canal.originX, y: canal.originY)
         let angleRad = CGFloat(canal.angleDeg) * .pi / 180.0
         let length = CGFloat(canal.length)
         let width = CGFloat(canal.width)
+        let cosA = cos(angleRad)
+        let sinA = sin(angleRad)
 
         let canalContainer = SKNode()
         canalContainer.position = origin
         canalContainer.zRotation = angleRad
         canalContainer.zPosition = 26
 
-        // Stepped concrete canal embankment walls (2.5D depth)
+        // Stepped stone-and-concrete canal embankment walls (aligned flush edge-to-edge past map borders)
         let outerBank = SKShapeNode(rectOf: CGSize(width: length, height: width + 34))
-        outerBank.fillColor = UIColor(red: 0.42, green: 0.40, blue: 0.36, alpha: 1.0)
+        outerBank.fillColor = UIColor(red: 0.44, green: 0.42, blue: 0.38, alpha: 1.0)
         outerBank.strokeColor = UIColor(red: 0.14, green: 0.15, blue: 0.16, alpha: 1.0)
         outerBank.lineWidth = 3.5
+        outerBank.zPosition = 0.0
         canalContainer.addChild(outerBank)
+
+        // Subtle stone masonry seam lines along embankment coping stones
+        let masonryPath = CGMutablePath()
+        var mx = -length * 0.48
+        while mx < length * 0.48 {
+            masonryPath.move(to: CGPoint(x: mx, y: width * 0.5 + 6))
+            masonryPath.addLine(to: CGPoint(x: mx, y: width * 0.5 + 17))
+            masonryPath.move(to: CGPoint(x: mx, y: -(width * 0.5 + 6)))
+            masonryPath.addLine(to: CGPoint(x: mx, y: -(width * 0.5 + 17)))
+            mx += 56
+        }
+        let masonry = SKShapeNode(path: masonryPath)
+        masonry.strokeColor = UIColor(red: 0.24, green: 0.23, blue: 0.21, alpha: 0.55)
+        masonry.lineWidth = 1.5
+        masonry.zPosition = 0.1
+        canalContainer.addChild(masonry)
 
         let innerWall = SKShapeNode(rectOf: CGSize(width: length, height: width + 12))
         innerWall.fillColor = UIColor(red: 0.24, green: 0.25, blue: 0.25, alpha: 1.0)
         innerWall.strokeColor = .clear
+        innerWall.zPosition = 0.2
         canalContainer.addChild(innerWall)
 
         // Deep tactical canal water surface
@@ -272,43 +464,55 @@ enum IsometricEnvironmentBuilder {
         water.fillColor = UIColor(red: 0.10, green: 0.28, blue: 0.38, alpha: 1.0)
         water.strokeColor = UIColor(red: 0.05, green: 0.15, blue: 0.22, alpha: 1.0)
         water.lineWidth = 4
+        water.zPosition = 0.3
         canalContainer.addChild(water)
 
-        // Deep bank shadow on upper edge of water for genuine 2.5D vertical depth!
+        // Upper embankment cast shadow onto water for genuine 2.5D vertical depth
         let bankShadow = SKShapeNode(rectOf: CGSize(width: length, height: 18))
         bankShadow.position = CGPoint(x: 0, y: width * 0.5 - 9)
         bankShadow.fillColor = UIColor(red: 0.04, green: 0.12, blue: 0.18, alpha: 0.65)
         bankShadow.strokeColor = .clear
+        bankShadow.zPosition = 0.4
         canalContainer.addChild(bankShadow)
 
-        // Animated water surface glint streaks flowing along the +30° canal axis
-        for rowY in [-width * 0.28, 0.0, width * 0.24] {
-            var cx = -length * 0.45
-            while cx < length * 0.45 {
-                let wave = SKShapeNode(rectOf: CGSize(width: CGFloat.random(in: 48...102), height: 3.5), cornerRadius: 1.5)
-                wave.position = CGPoint(x: cx, y: rowY + CGFloat.random(in: -6...6))
-                wave.fillColor = UIColor(red: 0.46, green: 0.76, blue: 0.88, alpha: 0.42)
-                wave.strokeColor = .clear
-                canalContainer.addChild(wave)
+        staticBakeLayer.addChild(canalContainer)
 
-                let dur = Double.random(in: 1.4...2.4)
-                wave.run(SKAction.repeatForever(SKAction.sequence([
-                    SKAction.group([SKAction.moveBy(x: 34, y: 0, duration: dur), SKAction.fadeAlpha(to: 0.14, duration: dur)]),
-                    SKAction.group([SKAction.moveBy(x: -34, y: 0, duration: dur), SKAction.fadeAlpha(to: 0.50, duration: dur)])
-                ])))
-                cx += CGFloat.random(in: 105...168)
-            }
-        }
-        groundLayer.addChild(canalContainer)
-
-        // Place angled water collision blockers in non-bridge segments & build perpendicular concrete bridges
+        // Place only 10 lightweight batched sprite glints on liveWaterLayer (skipping bridge spans!)
         let sortedBridges = canal.bridges.sorted { $0.offsetAlongCanal < $1.offsetAlongCanal }
+        let glintOffsets: [CGFloat] = [-760, -540, -320, 220, 360, 810, 990, 1180, 1370, 1560]
+        let glintRowYs: [CGFloat] = [-width * 0.22, 0.0, width * 0.20]
+        for (idx, off) in glintOffsets.enumerated() {
+            let blockedByBridge = sortedBridges.contains {
+                abs(off - CGFloat($0.offsetAlongCanal)) < CGFloat($0.width) * 0.58 + 38.0
+            }
+            if blockedByBridge { continue }
+            let perp = glintRowYs[idx % glintRowYs.count]
+            let wx = origin.x + off * cosA - perp * sinA
+            let wy = origin.y + off * sinA + perp * cosA
+            if wx < -120 || wx > CGFloat(stage.worldWidth) + 120 || wy < -120 || wy > CGFloat(stage.worldHeight) + 120 {
+                continue
+            }
+            let glint = SKSpriteNode(texture: waterGlintTexture, size: CGSize(width: 72 + CGFloat(idx % 3) * 16, height: 5.0))
+            glint.position = CGPoint(x: wx, y: wy)
+            glint.zRotation = angleRad
+            glint.zPosition = 28
+            glint.alpha = 0.42
+            glint.name = "water_glint"
+            liveWaterLayer.addChild(glint)
+
+            let dx = 30.0 * cosA
+            let dy = 30.0 * sinA
+            let dur = 1.65 + Double(idx % 4) * 0.22
+            glint.run(SKAction.repeatForever(SKAction.sequence([
+                SKAction.group([SKAction.moveBy(x: dx, y: dy, duration: dur), SKAction.fadeAlpha(to: 0.14, duration: dur)]),
+                SKAction.group([SKAction.moveBy(x: -dx, y: -dy, duration: dur), SKAction.fadeAlpha(to: 0.46, duration: dur)])
+            ])))
+        }
+
+        // Angled water collision blockers in non-bridge segments & flush concrete bridges
         let startOffset = -length * 0.5
         let endOffset = length * 0.5
         var cursor = startOffset
-
-        let cosA = cos(angleRad)
-        let sinA = sin(angleRad)
 
         func worldPosAlongCanal(_ offset: CGFloat, perp: CGFloat = 0) -> CGPoint {
             CGPoint(
@@ -335,13 +539,12 @@ enum IsometricEnvironmentBuilder {
                 )
             }
 
-            // Build reinforced concrete bridge spanning perpendicular to the canal!
+            // Flush concrete bridge aligned to both +30° canal embankments and -30° approach roads
             addAngledConcreteBridge(
                 at: worldPosAlongCanal(bCenter),
-                canalAngleRad: angleRad,
                 bridgeWidth: CGFloat(bridge.width),
-                spanLength: width + 52,
-                into: groundLayer,
+                spanLength: width + 38,
+                into: staticBakeLayer,
                 physicsLayer: physicsLayer
             )
             cursor = bRight
@@ -377,32 +580,24 @@ enum IsometricEnvironmentBuilder {
 
     private static func addAngledConcreteBridge(
         at center: CGPoint,
-        canalAngleRad: CGFloat,
         bridgeWidth: CGFloat,
         spanLength: CGFloat,
-        into groundLayer: SKNode,
+        into staticBakeLayer: SKNode,
         physicsLayer: SKNode
     ) {
-        // Notice: in canalContainer's local frame (rotated by +30°), the bridge deck runs along local Y (which is +120°/-60°? Wait!)
-        // Avenue B runs at -30° (i.e. 150°), which is 60° from +30° (isometric skew!), NOT 90°!
-        // Let's shear/draw the bridge parallelogram so its road edges align EXACTLY with Avenue B (-30° / 150°)
-        // while its ends align EXACTLY with the +30° canal banks!
         let bridgeNode = SKNode()
         bridgeNode.position = center
         bridgeNode.zPosition = 36
 
-        // Unit vectors for the two TRUE isometric axes:
-        // eA = (+cos 30°, +sin 30°) along canal banks
-        // eB = (-cos 30°, +sin 30°) along Avenue B crossing the canal!
+        // True isometric unit axes: eA (+30° along canal banks) & eB (-30°/150° along approach roads)
         let eAx: CGFloat = 0.8660254
         let eAy: CGFloat = 0.5
         let eBx: CGFloat = -0.8660254
         let eBy: CGFloat = 0.5
 
-        // Half extents along eA (bridge width) and eB (span across canal):
-        // Distance perpendicular to canal for unit step along eB is sin(120°) = 0.8660!
         let halfW = bridgeWidth * 0.5
         let halfL = (spanLength / 0.8660254) * 0.5
+        let parapetWidth: CGFloat = 14.0
 
         func isoQuad(hw: CGFloat, hl: CGFloat, offsetX: CGFloat = 0, offsetY: CGFloat = 0) -> CGPath {
             let p = CGMutablePath()
@@ -414,64 +609,81 @@ enum IsometricEnvironmentBuilder {
             return p
         }
 
-        // Soft cast shadow onto water below bridge
-        let shadow = SKShapeNode(path: isoQuad(hw: halfW + 4, hl: halfL - 6, offsetX: 16, offsetY: -12))
-        shadow.fillColor = UIColor(white: 0.0, alpha: 0.42)
+        // Soft bridge drop shadow cast onto canal water
+        let shadow = SKShapeNode(path: isoQuad(hw: halfW + 4, hl: halfL - 10, offsetX: 14, offsetY: -10))
+        shadow.fillColor = UIColor(white: 0.0, alpha: 0.40)
         shadow.strokeColor = .clear
+        shadow.zPosition = 0.0
         bridgeNode.addChild(shadow)
 
-        // Heavy reinforced concrete slab deck
-        let deck = SKShapeNode(path: isoQuad(hw: halfW, hl: halfL))
-        deck.fillColor = UIColor(red: 0.50, green: 0.48, blue: 0.43, alpha: 1.0)
-        deck.strokeColor = UIColor(red: 0.14, green: 0.15, blue: 0.16, alpha: 1.0)
-        deck.lineWidth = 3.5
-        bridgeNode.addChild(deck)
-
-        // Asphalt driving surface across bridge
-        let road = SKShapeNode(path: isoQuad(hw: halfW - 18, hl: halfL - 2))
-        road.fillColor = UIColor(red: 0.22, green: 0.23, blue: 0.24, alpha: 1.0)
-        road.strokeColor = .clear
-        bridgeNode.addChild(road)
-
-        // Concrete expansion joints across the bridge deck
-        for t: CGFloat in [-0.55, 0.0, 0.55] {
-            let seam = CGMutablePath()
-            let ox = t * halfL * eBx
-            let oy = t * halfL * eBy
-            seam.move(to: CGPoint(x: ox - (halfW - 18) * eAx, y: oy - (halfW - 18) * eAy))
-            seam.addLine(to: CGPoint(x: ox + (halfW - 18) * eAx, y: oy + (halfW - 18) * eAy))
-            let seamNode = SKShapeNode(path: seam)
-            seamNode.strokeColor = UIColor(white: 0.10, alpha: 0.55)
-            seamNode.lineWidth = 2.5
-            bridgeNode.addChild(seamNode)
+        // Stone-and-concrete embankment wing-wall abutments sealing road shoulders to canal banks
+        for endSign: CGFloat in [-1, 1] {
+            let abutX = endSign * (halfL + 3.0) * eBx
+            let abutY = endSign * (halfL + 3.0) * eBy
+            let abutment = SKShapeNode(path: isoQuad(hw: halfW + 10, hl: 7.0, offsetX: abutX, offsetY: abutY))
+            abutment.fillColor = UIColor(red: 0.48, green: 0.46, blue: 0.42, alpha: 1.0)
+            abutment.strokeColor = UIColor(red: 0.16, green: 0.16, blue: 0.16, alpha: 0.95)
+            abutment.lineWidth = 2.0
+            abutment.zPosition = 0.1
+            bridgeNode.addChild(abutment)
         }
 
-        // Raised 2.5D concrete bridge parapets along both sides (strictly aligned with Avenue B -30°!)
+        // Heavy reinforced concrete slab deck (flush with outer road curbs!)
+        let deck = SKShapeNode(path: isoQuad(hw: halfW, hl: halfL))
+        deck.fillColor = UIColor(red: 0.50, green: 0.48, blue: 0.44, alpha: 1.0)
+        deck.strokeColor = UIColor(red: 0.14, green: 0.15, blue: 0.16, alpha: 1.0)
+        deck.lineWidth = 3.0
+        deck.zPosition = 0.2
+        bridgeNode.addChild(deck)
+
+        // Seamless asphalt road surface across bridge (matching approach road asphalt tone & exact projected width!)
+        let road = SKShapeNode(path: isoQuad(hw: halfW - parapetWidth + 1.0, hl: halfL + 6.0))
+        road.fillColor = UIColor(red: 0.23, green: 0.24, blue: 0.25, alpha: 1.0)
+        road.strokeColor = .clear
+        road.zPosition = 0.3
+        bridgeNode.addChild(road)
+
+        // Expansion joints across bridge deck
+        let seamPath = CGMutablePath()
+        for t: CGFloat in [-0.62, 0.0, 0.62] {
+            let ox = t * halfL * eBx
+            let oy = t * halfL * eBy
+            seamPath.move(to: CGPoint(x: ox - (halfW - parapetWidth) * eAx, y: oy - (halfW - parapetWidth) * eAy))
+            seamPath.addLine(to: CGPoint(x: ox + (halfW - parapetWidth) * eAx, y: oy + (halfW - parapetWidth) * eAy))
+        }
+        let seamNode = SKShapeNode(path: seamPath)
+        seamNode.strokeColor = UIColor(white: 0.10, alpha: 0.50)
+        seamNode.lineWidth = 2.2
+        seamNode.zPosition = 0.4
+        bridgeNode.addChild(seamNode)
+
+        // Raised 2.5D concrete parapets aligned strictly with -30° approach curbs + hazard orange bollards
         for side: CGFloat in [-1, 1] {
-            let railOffset = side * (halfW - 9)
+            let railHalfW = parapetWidth * 0.5
+            let railOffset = side * (halfW - railHalfW)
             let rx = railOffset * eAx
             let ry = railOffset * eAy
-            let rail = SKShapeNode(path: isoQuad(hw: 9, hl: halfL + 4, offsetX: rx, offsetY: ry + 4))
+            let rail = SKShapeNode(path: isoQuad(hw: railHalfW, hl: halfL + 4.0, offsetX: rx, offsetY: ry + 3.0))
             rail.fillColor = side < 0
-                ? UIColor(red: 0.66, green: 0.64, blue: 0.58, alpha: 1.0) // Sun-lit parapet
-                : UIColor(red: 0.48, green: 0.46, blue: 0.42, alpha: 1.0) // Shaded parapet
+                ? UIColor(red: 0.66, green: 0.64, blue: 0.58, alpha: 1.0)
+                : UIColor(red: 0.48, green: 0.46, blue: 0.42, alpha: 1.0)
             rail.strokeColor = UIColor(red: 0.14, green: 0.15, blue: 0.16, alpha: 1.0)
-            rail.lineWidth = 2.5
+            rail.lineWidth = 2.2
+            rail.zPosition = 0.5
             bridgeNode.addChild(rail)
 
-            // Hazard orange bollards at bridge entry corners
             for endSign: CGFloat in [-1, 1] {
-                let bx = rx + endSign * (halfL - 10) * eBx
-                let by = ry + endSign * (halfL - 10) * eBy + 5
-                let bollard = SKShapeNode(circleOfRadius: 6)
+                let bx = rx + endSign * (halfL - 6.0) * eBx
+                let by = ry + endSign * (halfL - 6.0) * eBy + 4.0
+                let bollard = SKShapeNode(circleOfRadius: 5.5)
                 bollard.position = CGPoint(x: bx, y: by)
                 bollard.fillColor = UIColor(red: 0.92, green: 0.34, blue: 0.02, alpha: 1.0)
                 bollard.strokeColor = UIColor(red: 0.14, green: 0.15, blue: 0.16, alpha: 1.0)
-                bollard.lineWidth = 2
+                bollard.lineWidth = 1.8
+                bollard.zPosition = 0.6
                 bridgeNode.addChild(bollard)
             }
 
-            // Thin physics guardrail aligned with Avenue B (-30° / 150°)
             let railCollider = SKNode()
             railCollider.position = CGPoint(x: center.x + rx, y: center.y + ry)
             railCollider.zRotation = atan2(eBy, eBx)
@@ -485,7 +697,7 @@ enum IsometricEnvironmentBuilder {
             physicsLayer.addChild(railCollider)
         }
 
-        groundLayer.addChild(bridgeNode)
+        staticBakeLayer.addChild(bridgeNode)
     }
 }
 
@@ -655,12 +867,14 @@ final class CommandHQNode: SKSpriteNode {
         dish.fillColor = UIColor(red: 1.0, green: 0.78, blue: 0.22, alpha: 0.96)
         dish.strokeColor = UIColor(red: 0.12, green: 0.14, blue: 0.16, alpha: 1.0)
         dish.lineWidth = 1.5
+        dish.zPosition = 2
         radarSpinner.addChild(dish)
 
         let pingRing = SKShapeNode(circleOfRadius: 8)
         pingRing.strokeColor = UIColor(red: 0.30, green: 0.96, blue: 0.50, alpha: 0.78)
         pingRing.fillColor = .clear
         pingRing.lineWidth = 1.6
+        pingRing.zPosition = 1
         radarSpinner.addChild(pingRing)
         pingRing.run(SKAction.repeatForever(SKAction.sequence([
             SKAction.group([SKAction.scale(to: 3.1, duration: 1.4), SKAction.fadeOut(withDuration: 1.4)]),
@@ -683,6 +897,7 @@ final class CommandHQNode: SKSpriteNode {
         let fill = SKShapeNode(rectOf: CGSize(width: barWidth - 3, height: 5.0), cornerRadius: 2)
         fill.fillColor = UIColor(red: 0.24, green: 0.84, blue: 0.42, alpha: 1.0)
         fill.strokeColor = .clear
+        fill.zPosition = 1
         bg.addChild(fill)
         self.healthBarFill = fill
 

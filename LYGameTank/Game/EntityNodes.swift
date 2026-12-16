@@ -1,4 +1,5 @@
 import SpriteKit
+import UIKit
 
 // MARK: - 1.6x Enlarged 16-Direction 2.5D Isometric Tank Node (Hull + Independent Turret)
 
@@ -128,6 +129,7 @@ final class IsoTankNode: SKNode {
         let fill = SKShapeNode(rectOf: CGSize(width: barWidth - 2.5, height: 4.0), cornerRadius: 1.5)
         fill.fillColor = UIColor(red: 0.94, green: 0.28, blue: 0.06, alpha: 1.0)
         fill.strokeColor = .clear
+        fill.zPosition = 1
         bg.addChild(fill)
         self.healthBarFill = fill
     }
@@ -361,15 +363,102 @@ final class IsoBossNode: SKNode {
     }
 }
 
-// MARK: - High-Visibility Tracer Projectile Node (Supports 3-Tier Evolution & LV.3 Brick Piercing)
+// MARK: - GPU-Batched High-Visibility Tracer Projectile Node (1 Sprite Per Shell, 0 Glow Shaders)
 
-final class ProjectileNode: SKNode {
+final class ProjectileNode: SKSpriteNode {
     let isPlayerOwned: Bool
     let isHeavyShell: Bool
     let piercesBrick: Bool
     let weaponTier: Int
     let damage: Int
     private var hasHit: Bool = false
+
+    private static let playerTier1Tex: SKTexture = renderTracerTexture(
+        size: CGSize(width: 24, height: 52),
+        glowColor: UIColor(red: 1.0, green: 0.56, blue: 0.08, alpha: 0.65),
+        headFill: UIColor(red: 1.0, green: 0.95, blue: 0.62, alpha: 1.0),
+        headStroke: UIColor(red: 0.98, green: 0.46, blue: 0.04, alpha: 1.0)
+    )
+    private static let playerTier2Tex: SKTexture = renderTracerTexture(
+        size: CGSize(width: 26, height: 54),
+        glowColor: UIColor(red: 1.0, green: 0.74, blue: 0.14, alpha: 0.72),
+        headFill: UIColor(red: 1.0, green: 0.96, blue: 0.70, alpha: 1.0),
+        headStroke: UIColor(red: 1.0, green: 0.58, blue: 0.06, alpha: 1.0)
+    )
+    private static let playerTier3Tex: SKTexture = renderTracerTexture(
+        size: CGSize(width: 30, height: 64),
+        glowColor: UIColor(red: 0.16, green: 0.80, blue: 1.0, alpha: 0.78),
+        headFill: UIColor(red: 0.88, green: 0.99, blue: 1.0, alpha: 1.0),
+        headStroke: UIColor(red: 1.0, green: 0.84, blue: 0.24, alpha: 1.0)
+    )
+    private static let enemyTracerTex: SKTexture = renderTracerTexture(
+        size: CGSize(width: 26, height: 54),
+        glowColor: UIColor(red: 0.96, green: 0.22, blue: 0.08, alpha: 0.65),
+        headFill: UIColor(red: 1.0, green: 0.38, blue: 0.14, alpha: 1.0),
+        headStroke: UIColor(red: 1.0, green: 0.84, blue: 0.38, alpha: 1.0)
+    )
+    private static let heavyShellTex: SKTexture = {
+        let size = CGSize(width: 52, height: 84)
+        let renderer = UIGraphicsImageRenderer(size: size)
+        let img = renderer.image { ctx in
+            let cg = ctx.cgContext
+            let cx = size.width * 0.5
+            let headY: CGFloat = 24
+            // Glowing tail
+            let tailRect = CGRect(x: cx - 9, y: headY, width: 18, height: 48)
+            UIColor(red: 0.96, green: 0.36, blue: 0.02, alpha: 0.55).setFill()
+            cg.addPath(UIBezierPath(roundedRect: tailRect, cornerRadius: 9).cgPath)
+            cg.fillPath()
+            // Outer radial halo
+            let colors = [
+                UIColor(red: 1.0, green: 0.94, blue: 0.60, alpha: 1.0).cgColor,
+                UIColor(red: 0.96, green: 0.36, blue: 0.02, alpha: 0.92).cgColor,
+                UIColor(red: 0.96, green: 0.30, blue: 0.0, alpha: 0.0).cgColor
+            ] as CFArray
+            if let grad = CGGradient(colorsSpace: CGColorSpaceCreateDeviceRGB(), colors: colors, locations: [0.0, 0.52, 1.0]) {
+                cg.drawRadialGradient(grad, startCenter: CGPoint(x: cx, y: headY), startRadius: 3, endCenter: CGPoint(x: cx, y: headY), endRadius: 24, options: [])
+            }
+            // Bright white core
+            UIColor.white.setFill()
+            cg.fillEllipse(in: CGRect(x: cx - 7, y: headY - 7, width: 14, height: 14))
+        }
+        let tex = SKTexture(image: img)
+        tex.filteringMode = .linear
+        return tex
+    }()
+
+    private static func renderTracerTexture(size: CGSize, glowColor: UIColor, headFill: UIColor, headStroke: UIColor) -> SKTexture {
+        let renderer = UIGraphicsImageRenderer(size: size)
+        let img = renderer.image { ctx in
+            let cg = ctx.cgContext
+            let cx = size.width * 0.5
+            // Soft outer tracer glow tail
+            let glowRect = CGRect(x: cx - size.width * 0.28, y: 6, width: size.width * 0.56, height: size.height - 10)
+            glowColor.withAlphaComponent(0.38).setFill()
+            cg.addPath(UIBezierPath(roundedRect: glowRect, cornerRadius: glowRect.width * 0.5).cgPath)
+            cg.fillPath()
+            // Inner bright tail streak
+            let tailRect = CGRect(x: cx - size.width * 0.14, y: 14, width: size.width * 0.28, height: size.height - 18)
+            glowColor.setFill()
+            cg.addPath(UIBezierPath(roundedRect: tailRect, cornerRadius: tailRect.width * 0.5).cgPath)
+            cg.fillPath()
+            // Armored tracer tip
+            let headW = size.width * 0.34
+            let headH = size.height * 0.38
+            let headRect = CGRect(x: cx - headW * 0.5, y: 4, width: headW, height: headH)
+            let headPath = UIBezierPath(roundedRect: headRect, cornerRadius: headW * 0.48)
+            headFill.setFill()
+            headStroke.setStroke()
+            cg.addPath(headPath.cgPath)
+            cg.fillPath()
+            cg.setLineWidth(1.8)
+            cg.addPath(headPath.cgPath)
+            cg.strokePath()
+        }
+        let tex = SKTexture(image: img)
+        tex.filteringMode = .linear
+        return tex
+    }
 
     init(
         isPlayerOwned: Bool,
@@ -385,72 +474,39 @@ final class ProjectileNode: SKNode {
         self.piercesBrick = piercesBrick
         self.weaponTier = weaponTier
         self.damage = damage
-        super.init()
 
+        let tex: SKTexture
+        let spriteSize: CGSize
+        let radius: CGFloat
+        if isHeavyShell {
+            tex = Self.heavyShellTex
+            spriteSize = CGSize(width: 48, height: 78)
+            radius = 14.0
+        } else if isPlayerOwned && weaponTier >= 3 {
+            tex = Self.playerTier3Tex
+            spriteSize = CGSize(width: 28, height: 58)
+            radius = 6.8
+        } else if isPlayerOwned && weaponTier == 2 {
+            tex = Self.playerTier2Tex
+            spriteSize = CGSize(width: 24, height: 50)
+            radius = 5.8
+        } else if isPlayerOwned {
+            tex = Self.playerTier1Tex
+            spriteSize = CGSize(width: 22, height: 46)
+            radius = 5.6
+        } else {
+            tex = Self.enemyTracerTex
+            spriteSize = CGSize(width: 24, height: 50)
+            radius = 6.0
+        }
+
+        super.init(texture: tex, color: .clear, size: spriteSize)
+
+        self.anchorPoint = CGPoint(x: 0.5, y: 0.72)
         self.position = startPosition
         self.zPosition = IsoAngleMath.dynamicZ(forY: startPosition.y, bias: 85)
         self.name = isPlayerOwned ? "player_bullet" : "enemy_bullet"
         self.zRotation = atan2(velocity.dy, velocity.dx) - .pi / 2
-
-        let radius: CGFloat = isHeavyShell ? 14.0 : (weaponTier >= 3 ? 6.8 : (isPlayerOwned ? 5.6 : 6.0))
-
-        if isHeavyShell {
-            let tail = SKShapeNode(rectOf: CGSize(width: 14, height: 42), cornerRadius: 7)
-            tail.position = CGPoint(x: 0, y: -18)
-            tail.fillColor = UIColor(red: 0.96, green: 0.36, blue: 0.02, alpha: 0.65)
-            tail.strokeColor = .clear
-            tail.glowWidth = 6
-            addChild(tail)
-
-            let outer = SKShapeNode(circleOfRadius: radius)
-            outer.fillColor = UIColor(red: 0.94, green: 0.34, blue: 0.0, alpha: 1.0)
-            outer.strokeColor = UIColor(red: 1.0, green: 0.88, blue: 0.28, alpha: 1.0)
-            outer.lineWidth = 3.0
-            outer.glowWidth = 9
-            addChild(outer)
-
-            let core = SKShapeNode(circleOfRadius: radius * 0.48)
-            core.fillColor = .white
-            core.strokeColor = .clear
-            addChild(core)
-        } else if isPlayerOwned && weaponTier >= 3 {
-            // LV.3 High-Energy Luminous Blue-Gold Armor-Piercing Plasma Shell!
-            let tail = SKShapeNode(rectOf: CGSize(width: radius * 1.0, height: radius * 6.0), cornerRadius: radius * 0.5)
-            tail.position = CGPoint(x: 0, y: -radius * 2.4)
-            tail.fillColor = UIColor(red: 0.16, green: 0.78, blue: 1.0, alpha: 0.65)
-            tail.strokeColor = .clear
-            tail.glowWidth = 5.0
-            addChild(tail)
-
-            let head = SKShapeNode(rectOf: CGSize(width: radius * 1.35, height: radius * 3.3), cornerRadius: radius * 0.65)
-            head.fillColor = UIColor(red: 0.86, green: 0.98, blue: 1.0, alpha: 1.0)
-            head.strokeColor = UIColor(red: 1.0, green: 0.82, blue: 0.24, alpha: 1.0)
-            head.lineWidth = 1.8
-            head.glowWidth = 5.5
-            addChild(head)
-        } else {
-            let tail = SKShapeNode(rectOf: CGSize(width: radius * 0.85, height: radius * 5.2), cornerRadius: radius * 0.4)
-            tail.position = CGPoint(x: 0, y: -radius * 2.1)
-            tail.fillColor = isPlayerOwned
-                ? (weaponTier == 2
-                    ? UIColor(red: 1.0, green: 0.72, blue: 0.14, alpha: 0.65)
-                    : UIColor(red: 1.0, green: 0.56, blue: 0.08, alpha: 0.55))
-                : UIColor(red: 0.96, green: 0.22, blue: 0.08, alpha: 0.52)
-            tail.strokeColor = .clear
-            tail.glowWidth = 3.2
-            addChild(tail)
-
-            let head = SKShapeNode(rectOf: CGSize(width: radius * 1.15, height: radius * 3.0), cornerRadius: radius * 0.55)
-            head.fillColor = isPlayerOwned
-                ? UIColor(red: 1.0, green: 0.95, blue: 0.62, alpha: 1.0)
-                : UIColor(red: 1.0, green: 0.38, blue: 0.14, alpha: 1.0)
-            head.strokeColor = isPlayerOwned
-                ? UIColor(red: 0.98, green: 0.46, blue: 0.04, alpha: 1.0)
-                : UIColor(red: 1.0, green: 0.84, blue: 0.38, alpha: 1.0)
-            head.lineWidth = 1.4
-            head.glowWidth = 4.0
-            addChild(head)
-        }
 
         let body = SKPhysicsBody(circleOfRadius: radius)
         body.isDynamic = true
@@ -481,11 +537,28 @@ final class ProjectileNode: SKNode {
     }
 }
 
-// MARK: - Glowing 2.5D Isometric Supply Crate Pickup (HP Kit, Bomb Crate & Blue-Gold Weapon Power Core)
+// MARK: - Glowing 2.5D Isometric Supply Crate Pickup (Batched Halo Texture, 0 Glow Shaders)
 
 final class PickupNode: SKSpriteNode {
     let pickupType: PickupType
     private var collected = false
+
+    private static let haloTexture: SKTexture = {
+        let size = CGSize(width: 96, height: 64)
+        let renderer = UIGraphicsImageRenderer(size: size)
+        let img = renderer.image { ctx in
+            let cg = ctx.cgContext
+            let rect = CGRect(x: 6, y: 6, width: size.width - 12, height: size.height - 12)
+            UIColor.white.withAlphaComponent(0.30).setFill()
+            cg.fillEllipse(in: rect)
+            UIColor.white.withAlphaComponent(0.92).setStroke()
+            cg.setLineWidth(3.2)
+            cg.strokeEllipse(in: rect)
+        }
+        let tex = SKTexture(image: img)
+        tex.filteringMode = .linear
+        return tex
+    }()
 
     init(type: PickupType, position: CGPoint) {
         self.pickupType = type
@@ -497,32 +570,25 @@ final class PickupNode: SKSpriteNode {
         self.zPosition = IsoAngleMath.dynamicZ(forY: position.y)
         self.name = "pickup_crate"
 
-        let fillCol: UIColor
-        let strokeCol: UIColor
+        let tintCol: UIColor
         switch type {
         case .hpKit:
-            fillCol = UIColor(red: 0.22, green: 0.90, blue: 0.44, alpha: 0.25)
-            strokeCol = UIColor(red: 0.34, green: 0.98, blue: 0.54, alpha: 0.90)
+            tintCol = UIColor(red: 0.34, green: 0.98, blue: 0.54, alpha: 1.0)
         case .bombCrate:
-            fillCol = UIColor(red: 0.98, green: 0.44, blue: 0.05, alpha: 0.28)
-            strokeCol = UIColor(red: 1.0, green: 0.58, blue: 0.14, alpha: 0.94)
+            tintCol = UIColor(red: 1.0, green: 0.56, blue: 0.12, alpha: 1.0)
         case .weaponPower:
-            fillCol = UIColor(red: 0.16, green: 0.74, blue: 1.0, alpha: 0.30)
-            strokeCol = UIColor(red: 0.96, green: 0.82, blue: 0.28, alpha: 0.96)
+            tintCol = UIColor(red: 0.32, green: 0.86, blue: 1.0, alpha: 1.0)
         }
 
-        let halo = SKShapeNode(ellipseOf: CGSize(width: 86, height: 54))
+        let halo = SKSpriteNode(texture: Self.haloTexture, color: tintCol, size: CGSize(width: 90, height: 56))
+        halo.colorBlendFactor = 1.0
         halo.position = CGPoint(x: 0, y: -18)
-        halo.fillColor = fillCol
-        halo.strokeColor = strokeCol
-        halo.lineWidth = 2.6
-        halo.glowWidth = 6
         halo.zPosition = -1
         addChild(halo)
 
         halo.run(SKAction.repeatForever(SKAction.sequence([
-            SKAction.group([SKAction.scale(to: 1.26, duration: 0.62), SKAction.fadeAlpha(to: 0.35, duration: 0.62)]),
-            SKAction.group([SKAction.scale(to: 0.94, duration: 0.62), SKAction.fadeAlpha(to: 0.96, duration: 0.62)])
+            SKAction.group([SKAction.scale(to: 1.24, duration: 0.62), SKAction.fadeAlpha(to: 0.35, duration: 0.62)]),
+            SKAction.group([SKAction.scale(to: 0.94, duration: 0.62), SKAction.fadeAlpha(to: 0.95, duration: 0.62)])
         ])))
 
         run(SKAction.repeatForever(SKAction.sequence([
