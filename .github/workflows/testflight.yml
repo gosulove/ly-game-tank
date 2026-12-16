@@ -192,19 +192,22 @@ jobs:
         if: steps.signing.outputs.signing_mode == 'automatic'
         run: |
           set -euo pipefail
+          # Offset by 1 because Run #4 failed before upload; keeps TestFlight builds sequential (Build 4, 5, ...)
+          BUILD_NUMBER=$((GITHUB_RUN_NUMBER > 4 ? GITHUB_RUN_NUMBER - 1 : GITHUB_RUN_NUMBER))
+          echo "Building TestFlight Build #${BUILD_NUMBER} (GitHub Run #${GITHUB_RUN_NUMBER})..."
+
+          # Archive unsigned so ephemeral CI runners never exhaust Apple Development certificate quotas;
+          # exportArchive re-signs the IPA using Apple Cloud-managed Distribution certificates.
           xcodebuild archive \
             -project "$PROJECT_NAME" \
             -scheme "$SCHEME" \
             -configuration Release \
             -destination "generic/platform=iOS" \
             -archivePath "$ARCHIVE_PATH" \
-            CURRENT_PROJECT_VERSION="${GITHUB_RUN_NUMBER}" \
-            CODE_SIGN_STYLE=Automatic \
-            DEVELOPMENT_TEAM="${{ steps.signing.outputs.team_id }}" \
-            -allowProvisioningUpdates \
-            -authenticationKeyPath "${{ steps.signing.outputs.asc_key_path }}" \
-            -authenticationKeyID "${{ steps.signing.outputs.asc_key_id }}" \
-            -authenticationKeyIssuerID "${{ steps.signing.outputs.asc_issuer_id }}"
+            CURRENT_PROJECT_VERSION="${BUILD_NUMBER}" \
+            CODE_SIGN_IDENTITY="" \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGNING_ALLOWED=NO
 
           cat > build/ExportOptions.plist <<EOF
           <?xml version="1.0" encoding="UTF-8"?>
