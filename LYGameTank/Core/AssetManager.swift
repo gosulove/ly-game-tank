@@ -11,6 +11,7 @@ final class AssetManager {
     enum AssetFolder: String {
         case vehicles = "GameAssets/Vehicles"
         case tiles    = "GameAssets/Tiles"
+        case stage2   = "GameAssets/Stage2"
     }
 
     private var textureCache: [String: SKTexture] = [:]
@@ -42,11 +43,15 @@ final class AssetManager {
     }
 
     func vehicleTexture(named name: String, fallbackSize: CGSize = CGSize(width: 92, height: 92)) -> SKTexture {
-        loadTexture(named: name, folder: .vehicles, fallbackSize: fallbackSize)
+        loadTexture(named: name, folders: [.vehicles, .stage2], fallbackSize: fallbackSize)
     }
 
     func tileTexture(named name: String, fallbackSize: CGSize = CGSize(width: 96, height: 96)) -> SKTexture {
-        loadTexture(named: name, folder: .tiles, fallbackSize: fallbackSize)
+        loadTexture(named: name, folders: [.tiles, .stage2], fallbackSize: fallbackSize)
+    }
+
+    func stage2Texture(named name: String, fallbackSize: CGSize = CGSize(width: 128, height: 128)) -> SKTexture {
+        loadTexture(named: name, folders: [.stage2, .tiles, .vehicles], fallbackSize: fallbackSize)
     }
 
     func explosionTextures() -> [SKTexture] {
@@ -55,8 +60,9 @@ final class AssetManager {
         }
     }
 
-    private func loadTexture(named name: String, folder: AssetFolder, fallbackSize: CGSize) -> SKTexture {
-        let cacheKey = "\(folder.rawValue)/\(name)"
+    private func loadTexture(named name: String, folders: [AssetFolder], fallbackSize: CGSize) -> SKTexture {
+        let primaryFolder = folders.first ?? .tiles
+        let cacheKey = "\(primaryFolder.rawValue)/\(name)"
         lock.lock()
         if let cached = textureCache[cacheKey] {
             lock.unlock()
@@ -69,29 +75,33 @@ final class AssetManager {
 
         // 1. Optional runtime hot-swap override inside Documents/GameAssets/
         if let docsURL = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first {
-            let folderURL = docsURL.appendingPathComponent(folder.rawValue, isDirectory: true)
-            for (suffix, scale) in suffixes {
-                let candidate = folderURL.appendingPathComponent("\(name)\(suffix).png")
-                if let data = try? Data(contentsOf: candidate),
-                   let img = UIImage(data: data, scale: scale) {
-                    loadedImage = img
-                    break
+            outerDocs: for folder in folders {
+                let folderURL = docsURL.appendingPathComponent(folder.rawValue, isDirectory: true)
+                for (suffix, scale) in suffixes {
+                    let candidate = folderURL.appendingPathComponent("\(name)\(suffix).png")
+                    if let data = try? Data(contentsOf: candidate),
+                       let img = UIImage(data: data, scale: scale) {
+                        loadedImage = img
+                        break outerDocs
+                    }
                 }
             }
         }
 
-        // 2. App Bundle GameAssets folder reference
+        // 2. App Bundle GameAssets folder references
         if loadedImage == nil {
-            for (suffix, scale) in suffixes {
-                if let url = Bundle.main.url(
-                    forResource: "\(name)\(suffix)",
-                    withExtension: "png",
-                    subdirectory: folder.rawValue
-                ),
-                   let data = try? Data(contentsOf: url),
-                   let img = UIImage(data: data, scale: scale) {
-                    loadedImage = img
-                    break
+            outerBundle: for folder in folders {
+                for (suffix, scale) in suffixes {
+                    if let url = Bundle.main.url(
+                        forResource: "\(name)\(suffix)",
+                        withExtension: "png",
+                        subdirectory: folder.rawValue
+                    ),
+                       let data = try? Data(contentsOf: url),
+                       let img = UIImage(data: data, scale: scale) {
+                        loadedImage = img
+                        break outerBundle
+                    }
                 }
             }
         }
@@ -145,6 +155,14 @@ final class AssetManager {
             } else if name.hasPrefix("enemy_medium") {
                 UIColor(red: 0.24, green: 0.30, blue: 0.21, alpha: 1).setFill()
                 UIBezierPath(roundedRect: rect.insetBy(dx: 14, dy: 18), cornerRadius: 8).fill()
+            } else if name.hasPrefix("enemy_snow") || name.hasPrefix("enemy_flame") || name.hasPrefix("enemy_jammer") || name.hasPrefix("enemy_rocket") || name.hasPrefix("enemy_flak") {
+                UIColor(red: 0.72, green: 0.78, blue: 0.84, alpha: 1).setFill()
+                UIBezierPath(roundedRect: rect.insetBy(dx: 16, dy: 20), cornerRadius: 8).fill()
+            } else if name.hasPrefix("boss_frost_colossus") {
+                UIColor(red: 0.74, green: 0.82, blue: 0.90, alpha: 1).setFill()
+                UIBezierPath(roundedRect: rect.insetBy(dx: 14, dy: 18), cornerRadius: 12).fill()
+                UIColor(red: 0.18, green: 0.76, blue: 1.0, alpha: 1).setFill()
+                cg.fillEllipse(in: rect.insetBy(dx: size.width * 0.35, dy: size.height * 0.35))
             } else if name.hasPrefix("boss_iron_behemoth") {
                 UIColor(red: 0.18, green: 0.22, blue: 0.25, alpha: 1).setFill()
                 UIBezierPath(roundedRect: rect.insetBy(dx: 16, dy: 20), cornerRadius: 12).fill()
@@ -164,6 +182,15 @@ final class AssetManager {
             } else if name.hasPrefix("prop_brick_ruin") {
                 UIColor(red: 0.56, green: 0.30, blue: 0.19, alpha: 1).setFill()
                 UIBezierPath(roundedRect: rect.insetBy(dx: 12, dy: 12), cornerRadius: 6).fill()
+            } else if name.hasPrefix("prop_snow_container") {
+                UIColor(red: 0.36, green: 0.42, blue: 0.38, alpha: 1).setFill()
+                UIBezierPath(roundedRect: rect.insetBy(dx: 10, dy: 14), cornerRadius: 6).fill()
+            } else if name == "prop_fuel_pipeline" {
+                UIColor(red: 0.52, green: 0.56, blue: 0.60, alpha: 1).setFill()
+                UIBezierPath(roundedRect: rect.insetBy(dx: 10, dy: 14), cornerRadius: 8).fill()
+            } else if name == "prop_dragon_teeth" {
+                UIColor(red: 0.68, green: 0.70, blue: 0.72, alpha: 1).setFill()
+                cg.fill(rect.insetBy(dx: 14, dy: 14))
             } else if name == "prop_sandbag" {
                 UIColor(red: 0.61, green: 0.51, blue: 0.36, alpha: 1).setFill()
                 UIBezierPath(roundedRect: rect.insetBy(dx: 10, dy: 16), cornerRadius: 8).fill()
@@ -173,10 +200,13 @@ final class AssetManager {
             } else if name == "prop_bush" {
                 UIColor(red: 0.24, green: 0.36, blue: 0.20, alpha: 0.88).setFill()
                 cg.fillEllipse(in: rect.insetBy(dx: 8, dy: 12))
+            } else if name == "tile_snow_ground" {
+                UIColor(red: 0.76, green: 0.80, blue: 0.84, alpha: 1).setFill()
+                cg.fill(rect)
             } else if name == "tile_ground" {
                 UIColor(red: 0.38, green: 0.34, blue: 0.27, alpha: 1).setFill()
                 cg.fill(rect)
-            } else if name.hasPrefix("prop_hq") {
+            } else if name.hasPrefix("prop_snow_hq") || name.hasPrefix("prop_hq") {
                 UIColor(red: 0.25, green: 0.28, blue: 0.30, alpha: 1).setFill()
                 UIBezierPath(roundedRect: rect.insetBy(dx: 14, dy: 16), cornerRadius: 8).fill()
             } else {

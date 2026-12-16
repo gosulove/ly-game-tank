@@ -37,6 +37,9 @@ targets:
       - path: GameAssets
         type: folder
         buildPhase: resources
+      - path: Levels
+        type: folder
+        buildPhase: resources
     info:
       path: LYGameTank/Resources/Info.plist
       properties:

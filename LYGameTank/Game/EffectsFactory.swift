@@ -555,4 +555,122 @@ enum EffectsFactory {
             SKAction.removeFromParent()
         ]))
     }
+
+    // MARK: - Stage 1-2 Polar Combat VFX (Fuel Flare, Rocket Telegraph, Cryo Ring, Railgun Flash)
+
+    static func spawnFuelFlareBlast(at center: CGPoint, radius: CGFloat, in parent: SKNode, cullRect: CGRect? = nil) {
+        spawnExplosion(at: center, in: parent, scale: 2.15, cullRect: cullRect)
+
+        let ring = SKShapeNode(ellipseOf: CGSize(width: radius * 0.45, height: radius * 0.30))
+        ring.position = center
+        ring.fillColor = UIColor(red: 1.0, green: 0.36, blue: 0.04, alpha: 0.34)
+        ring.strokeColor = UIColor(red: 1.0, green: 0.72, blue: 0.16, alpha: 0.96)
+        ring.lineWidth = 5.5
+        ring.zPosition = 3620
+        parent.addChild(ring)
+
+        ring.run(SKAction.sequence([
+            SKAction.group([
+                SKAction.scale(to: 4.4, duration: 0.38),
+                SKAction.fadeOut(withDuration: 0.38)
+            ]),
+            SKAction.removeFromParent()
+        ]))
+    }
+
+    /// Spawns a vivid pulsing red circular ground warning telegraph (1.1s) before an artillery rocket impacts.
+    @discardableResult
+    static func spawnRocketImpactWarning(
+        at target: CGPoint,
+        radius: CGFloat = 72.0,
+        delay: TimeInterval = 1.1,
+        in groundLayer: SKNode,
+        onDetonate: @escaping () -> Void
+    ) -> SKNode {
+        let container = SKNode()
+        container.position = target
+        container.zPosition = 66
+        container.name = "rocket_warning_zone"
+
+        let outer = SKShapeNode(ellipseOf: CGSize(width: radius * 2.0, height: radius * 1.36))
+        outer.fillColor = UIColor(red: 0.95, green: 0.12, blue: 0.06, alpha: 0.22)
+        outer.strokeColor = UIColor(red: 1.0, green: 0.24, blue: 0.14, alpha: 0.94)
+        outer.lineWidth = 3.0
+        container.addChild(outer)
+
+        // Shrinking inner lock ring signaling exact moment of detonation
+        let inner = SKShapeNode(ellipseOf: CGSize(width: radius * 1.9, height: radius * 1.28))
+        inner.fillColor = .clear
+        inner.strokeColor = UIColor(red: 1.0, green: 0.78, blue: 0.24, alpha: 0.92)
+        inner.lineWidth = 2.4
+        container.addChild(inner)
+        inner.run(SKAction.scale(to: 0.12, duration: delay))
+
+        // Crisp tactical crosshair inside warning circle
+        let crossPath = CGMutablePath()
+        crossPath.move(to: CGPoint(x: -18, y: 0)); crossPath.addLine(to: CGPoint(x: 18, y: 0))
+        crossPath.move(to: CGPoint(x: 0, y: -12)); crossPath.addLine(to: CGPoint(x: 0, y: 12))
+        let cross = SKShapeNode(path: crossPath)
+        cross.strokeColor = UIColor(red: 1.0, green: 0.38, blue: 0.24, alpha: 0.92)
+        cross.lineWidth = 2.0
+        container.addChild(cross)
+
+        outer.run(SKAction.repeatForever(SKAction.sequence([
+            SKAction.fadeAlpha(to: 0.45, duration: 0.18),
+            SKAction.fadeAlpha(to: 1.0, duration: 0.18)
+        ])))
+
+        groundLayer.addChild(container)
+
+        container.run(SKAction.sequence([
+            SKAction.wait(forDuration: delay),
+            SKAction.run {
+                container.removeFromParent()
+                onDetonate()
+            }
+        ]))
+        return container
+    }
+
+    static func spawnCryoShockwave(at origin: CGPoint, in parent: SKNode) {
+        let ring = SKShapeNode(ellipseOf: CGSize(width: 84, height: 52))
+        ring.position = origin
+        ring.fillColor = UIColor(red: 0.22, green: 0.84, blue: 1.0, alpha: 0.22)
+        ring.strokeColor = UIColor(red: 0.76, green: 0.97, blue: 1.0, alpha: 0.96)
+        ring.lineWidth = 7.0
+        ring.zPosition = 3700
+        parent.addChild(ring)
+
+        ring.run(SKAction.sequence([
+            SKAction.group([
+                SKAction.scale(to: 6.2, duration: 0.46),
+                SKAction.fadeOut(withDuration: 0.46)
+            ]),
+            SKAction.removeFromParent()
+        ]))
+    }
+
+    static func spawnRailgunShockFlash(from origin: CGPoint, angle: CGFloat, in parent: SKNode) {
+        let path = CGMutablePath()
+        path.move(to: origin)
+        path.addLine(to: CGPoint(x: origin.x + cos(angle) * 780, y: origin.y + sin(angle) * 780))
+
+        let beam = SKShapeNode(path: path)
+        beam.strokeColor = UIColor(red: 0.48, green: 0.94, blue: 1.0, alpha: 0.95)
+        beam.lineWidth = 14.0
+        beam.zPosition = 3720
+        parent.addChild(beam)
+
+        beam.run(SKAction.sequence([
+            SKAction.group([
+                SKAction.fadeOut(withDuration: 0.22),
+                SKAction.customAction(withDuration: 0.22) { node, elapsed in
+                    if let s = node as? SKShapeNode {
+                        s.lineWidth = max(1.0, 14.0 * (1.0 - elapsed / 0.22))
+                    }
+                }
+            ]),
+            SKAction.removeFromParent()
+        ]))
+    }
 }

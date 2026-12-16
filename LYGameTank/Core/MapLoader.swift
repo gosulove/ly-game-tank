@@ -1,9 +1,9 @@
 import Foundation
 import CoreGraphics
 
-/// Loads free-coordinate unified 45° isometric JSON maps from `GameAssets/Maps/`
-/// and strictly sanitizes all structure/crater/barrel placements against water canal,
-/// asphalt road corridors, and mutual overlap so hot-swapped JSON maps never clip visually.
+/// Loads free-coordinate unified 45° isometric JSON maps from `Levels/` or `GameAssets/Maps/`
+/// and strictly sanitizes all structure/crater/barrel placements against water canals,
+/// road corridors, freight rail lines, and mutual overlap so hot-swapped JSON maps never clip visually.
 final class MapLoader {
     static let shared = MapLoader()
     private init() {}
@@ -12,49 +12,60 @@ final class MapLoader {
         let decoder = JSONDecoder()
         var loaded: StageMapData?
 
+        let candidateDirs = ["Levels", "GameAssets/Maps"]
+
         if let docsURL = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first {
-            let overrideURL = docsURL
-                .appendingPathComponent("GameAssets/Maps", isDirectory: true)
-                .appendingPathComponent("\(fileName).json")
-            if let data = try? Data(contentsOf: overrideURL),
-               let parsed = try? decoder.decode(StageMapData.self, from: data),
-               parsed.worldWidth > 400, parsed.worldHeight > 400 {
-                loaded = parsed
+            for dir in candidateDirs {
+                let overrideURL = docsURL
+                    .appendingPathComponent(dir, isDirectory: true)
+                    .appendingPathComponent("\(fileName).json")
+                if let data = try? Data(contentsOf: overrideURL),
+                   let parsed = try? decoder.decode(StageMapData.self, from: data),
+                   parsed.worldWidth > 400, parsed.worldHeight > 400 {
+                    loaded = parsed
+                    break
+                }
             }
         }
 
-        if loaded == nil,
-           let bundleURL = Bundle.main.url(
-               forResource: fileName,
-               withExtension: "json",
-               subdirectory: "GameAssets/Maps"
-           ),
-           let data = try? Data(contentsOf: bundleURL),
-           let parsed = try? decoder.decode(StageMapData.self, from: data),
-           parsed.worldWidth > 400, parsed.worldHeight > 400 {
-            loaded = parsed
+        if loaded == nil {
+            for dir in candidateDirs {
+                if let bundleURL = Bundle.main.url(
+                    forResource: fileName,
+                    withExtension: "json",
+                    subdirectory: dir
+                ),
+                   let data = try? Data(contentsOf: bundleURL),
+                   let parsed = try? decoder.decode(StageMapData.self, from: data),
+                   parsed.worldWidth > 400, parsed.worldHeight > 400 {
+                    loaded = parsed
+                    break
+                }
+            }
         }
 
-        return sanitizeNoBuildZones(loaded ?? Self.fallbackOperationCrossing())
+        let fallback = (fileName == "stage_1_2") ? Self.fallbackFrostboundRefinery() : Self.fallbackOperationCrossing()
+        return sanitizeNoBuildZones(loaded ?? fallback)
     }
 
-    // MARK: - Strict Water Canal & Asphalt Road Exclusion-Zone Validator
+    // MARK: - Strict Water Canal, Railway & Road Exclusion-Zone Validator
 
     private func sanitizeNoBuildZones(_ stage: StageMapData) -> StageMapData {
-        let canal = stage.canal
-        let canalRad = CGFloat(canal.angleDeg) * .pi / 180.0
-        let canalNX = -sin(canalRad)
-        let canalNY = cos(canalRad)
-        let canalHalfW = CGFloat(canal.width) * 0.5
-
         func canalMargin(_ pt: CGPoint) -> CGFloat {
+            guard let canal = stage.canal else { return .greatestFiniteMagnitude }
+            let canalRad = CGFloat(canal.angleDeg) * .pi / 180.0
+            let canalNX = -sin(canalRad)
+            let canalNY = cos(canalRad)
+            let canalHalfW = CGFloat(canal.width) * 0.5
             let perp = abs((pt.x - CGFloat(canal.originX)) * canalNX + (pt.y - CGFloat(canal.originY)) * canalNY)
             return perp - canalHalfW
         }
 
-        func minRoadMargin(_ pt: CGPoint) -> CGFloat {
+        let corridorSegments: [RoadSegmentConfig] = stage.roads.segments + (stage.railways ?? [])
+
+        func minCorridorMargin(_ pt: CGPoint) -> CGFloat {
             var best: CGFloat = .greatestFiniteMagnitude
-            for seg in stage.roads.segments {
+            for seg in corridorSegments {
                 let a = CGPoint(x: seg.startX, y: seg.startY)
                 let b = CGPoint(x: seg.endX, y: seg.endY)
                 let dx = b.x - a.x
@@ -69,13 +80,13 @@ final class MapLoader {
         }
 
         var acceptedCircles: [(CGPoint, CGFloat)] = [
-            (stage.hqPosition.cgPoint, 86),
-            (stage.playerSpawn.cgPoint, 58)
+            (stage.hqPosition.cgPoint, 92),
+            (stage.playerSpawn.cgPoint, 64)
         ]
 
         func isClear(_ pt: CGPoint, radius: CGFloat, canalPad: CGFloat, roadPad: CGFloat) -> Bool {
             if canalMargin(pt) < canalPad { return false }
-            if minRoadMargin(pt) < roadPad { return false }
+            if minCorridorMargin(pt) < roadPad { return false }
             for (otherPt, otherR) in acceptedCircles {
                 if hypot(pt.x - otherPt.x, pt.y - otherPt.y) < (radius + otherR) * 0.72 {
                     return false
@@ -87,8 +98,16 @@ final class MapLoader {
         var cleanStructures: [StructurePlacement] = []
         for s in stage.structures {
             let pt = CGPoint(x: s.x, y: s.y)
-            let r: CGFloat = (s.type == "brick_ruin") ? 92 : (s.type == "hedgehog" ? 50 : 60)
-            if isClear(pt, radius: r, canalPad: r * 0.75, roadPad: r * 0.55) {
+            let r: CGFloat
+            switch s.type {
+            case "brick_ruin", "fuel_pipeline", "snow_container":
+                r = 84
+            case "dragon_teeth", "hedgehog":
+                r = 56
+            default:
+                r = 60
+            }
+            if isClear(pt, radius: r, canalPad: r * 0.75, roadPad: r * 0.48) {
                 cleanStructures.append(s)
                 acceptedCircles.append((pt, r))
             }
@@ -97,7 +116,7 @@ final class MapLoader {
         var cleanCraters: [CraterPlacement] = []
         for c in stage.craters {
             let pt = CGPoint(x: c.x, y: c.y)
-            if isClear(pt, radius: 52, canalPad: 62, roadPad: 46) {
+            if isClear(pt, radius: 52, canalPad: 62, roadPad: 42) {
                 cleanCraters.append(c)
                 acceptedCircles.append((pt, 52))
             }
@@ -116,15 +135,22 @@ final class MapLoader {
             stageId: stage.stageId,
             stageName: stage.stageName,
             subtitle: stage.subtitle,
+            theme: stage.theme,
             bossTriggerSeconds: stage.bossTriggerSeconds,
             worldWidth: stage.worldWidth,
             worldHeight: stage.worldHeight,
             hqMaxHealth: stage.hqMaxHealth ?? 250,
+            hqAsset: stage.hqAsset,
+            hqDestroyedAsset: stage.hqDestroyedAsset,
+            groundTileAsset: stage.groundTileAsset,
+            crosswalkTileAsset: stage.crosswalkTileAsset,
             playerSpawn: stage.playerSpawn,
             hqPosition: stage.hqPosition,
             bossSpawn: stage.bossSpawn,
             enemySpawns: stage.enemySpawns,
             roads: stage.roads,
+            railways: stage.railways,
+            railCrossings: stage.railCrossings,
             canal: stage.canal,
             craters: cleanCraters,
             barrels: cleanBarrels,
@@ -140,10 +166,15 @@ final class MapLoader {
             stageId: "1-1",
             stageName: "STAGE 1-1",
             subtitle: "OPERATION CROSSING",
+            theme: "urban_crossing",
             bossTriggerSeconds: 45.0,
             worldWidth: 2200,
             worldHeight: 1760,
             hqMaxHealth: 250,
+            hqAsset: "prop_hq_bunker",
+            hqDestroyedAsset: "prop_hq_destroyed",
+            groundTileAsset: "tile_ground",
+            crosswalkTileAsset: "tile_crosswalk_iso",
             playerSpawn: WorldPoint(x: 1315, y: 696),
             hqPosition: WorldPoint(x: 1650, y: 502),
             bossSpawn: WorldPoint(x: 425, y: 1210),
@@ -167,6 +198,8 @@ final class MapLoader {
                     CrosswalkConfig(x: 1275, y: 719, angleDeg: -30.0, width: 164)
                 ]
             ),
+            railways: nil,
+            railCrossings: nil,
             canal: CanalConfig(
                 originX: 728,
                 originY: 1035,
@@ -236,7 +269,12 @@ final class MapLoader {
                         bulletSpeed: 470,
                         bulletDamage: 20,
                         scoreValue: 300
-                    )
+                    ),
+                    snowBuggy: nil,
+                    flameTank: nil,
+                    jammerTruck: nil,
+                    rocketCarrier: nil,
+                    flakHalftrack: nil
                 )
             ),
             bossConfig: BossStageConfig(
@@ -250,6 +288,116 @@ final class MapLoader {
                 spreadBulletDamage: 18,
                 heavyBulletDamage: 36,
                 scoreValue: 2500
+            )
+        )
+    }
+
+    static func fallbackFrostboundRefinery() -> StageMapData {
+        let buggy = EnemyUnitConfig(asset: "enemy_snow_buggy", maxHealth: 110, moveSpeed: 225, fireCooldown: 1.45, bulletSpeed: 560, bulletDamage: 10, scoreValue: 180)
+        let flame = EnemyUnitConfig(asset: "enemy_flame_tank", maxHealth: 285, moveSpeed: 128, fireCooldown: 2.15, bulletSpeed: 370, bulletDamage: 14, scoreValue: 340)
+        let jammer = EnemyUnitConfig(asset: "enemy_jammer_truck", maxHealth: 195, moveSpeed: 142, fireCooldown: 2.50, bulletSpeed: 480, bulletDamage: 12, scoreValue: 380)
+        let rocket = EnemyUnitConfig(asset: "enemy_rocket_carrier", maxHealth: 235, moveSpeed: 104, fireCooldown: 3.40, bulletSpeed: 440, bulletDamage: 24, scoreValue: 360)
+        let flak = EnemyUnitConfig(asset: "enemy_flak_halftrack", maxHealth: 215, moveSpeed: 148, fireCooldown: 1.85, bulletSpeed: 540, bulletDamage: 11, scoreValue: 320)
+
+        return StageMapData(
+            stageId: "1-2",
+            stageName: "STAGE 1-2",
+            subtitle: "FROSTBOUND REFINERY",
+            theme: "frost_refinery",
+            bossTriggerSeconds: 50.0,
+            worldWidth: 2200,
+            worldHeight: 1760,
+            hqMaxHealth: 280,
+            hqAsset: "prop_snow_hq",
+            hqDestroyedAsset: "prop_snow_hq_destroyed",
+            groundTileAsset: "tile_snow_ground",
+            crosswalkTileAsset: "tile_snow_rail_cross",
+            playerSpawn: WorldPoint(x: 1100, y: 485),
+            hqPosition: WorldPoint(x: 1100, y: 265),
+            bossSpawn: WorldPoint(x: 1100, y: 1540),
+            enemySpawns: [
+                WorldPoint(x: 455, y: 1445),
+                WorldPoint(x: 850, y: 1555),
+                WorldPoint(x: 1350, y: 1555),
+                WorldPoint(x: 1745, y: 1445)
+            ],
+            roads: RoadNetworkConfig(
+                intersectionCenter: WorldPoint(x: 1100, y: 920),
+                laneWidth: 168,
+                segments: [
+                    RoadSegmentConfig(startX: -220.0, startY: 157.9, endX: 2420.0, endY: 1682.1, width: 168),
+                    RoadSegmentConfig(startX: -220.0, startY: 1682.1, endX: 2420.0, endY: 157.9, width: 168)
+                ],
+                crosswalks: []
+            ),
+            railways: [
+                RoadSegmentConfig(startX: -220.0, startY: 497.9, endX: 2420.0, endY: 2022.1, width: 118),
+                RoadSegmentConfig(startX: -220.0, startY: 2022.1, endX: 2420.0, endY: 497.9, width: 118)
+            ],
+            railCrossings: [
+                WorldPoint(x: 1100, y: 920),
+                WorldPoint(x: 806, y: 1090),
+                WorldPoint(x: 1394, y: 1090),
+                WorldPoint(x: 1100, y: 1260)
+            ],
+            canal: nil,
+            craters: [
+                CraterPlacement(x: 760, y: 420, scale: 1.0),
+                CraterPlacement(x: 1440, y: 420, scale: 1.0)
+            ],
+            barrels: [],
+            structures: [
+                StructurePlacement(type: "fuel_pipeline", x: 345, y: 730, hp: 999),
+                StructurePlacement(type: "fuel_pipeline", x: 1855, y: 730, hp: 999),
+                StructurePlacement(type: "dragon_teeth", x: 915, y: 350, hp: 999),
+                StructurePlacement(type: "dragon_teeth", x: 1285, y: 350, hp: 999),
+                StructurePlacement(type: "snow_container", x: 1100, y: 695, hp: 3),
+                StructurePlacement(type: "snow_container", x: 765, y: 545, hp: 3),
+                StructurePlacement(type: "snow_container", x: 1435, y: 545, hp: 3)
+            ],
+            playerConfig: PlayerStageConfig(
+                vehicleAsset: "player_desert_tank",
+                vehicleName: "DESERT LIGHT ASSAULT",
+                initialArmor: 110,
+                maxArmorCap: 260,
+                initialBombs: 2,
+                maxBombs: 5,
+                moveSpeed: 280,
+                fireCooldown: 0.18,
+                bulletSpeed: 790,
+                bulletDamage: 24
+            ),
+            waveConfig: WaveStageConfig(
+                spawnIntervalSeconds: 2.55,
+                minSpawnIntervalSeconds: 1.65,
+                maxConcurrentEnemies: 7,
+                scoutRatio: 0.40,
+                hpKitDropChance: 0.28,
+                bombCrateDropChance: 0.16,
+                weaponPowerDropChance: 0.46,
+                hpKitHealAmount: 25,
+                hpKitMaxBonus: 25,
+                enemies: EnemySetConfig(
+                    scout: buggy,
+                    medium: flame,
+                    snowBuggy: buggy,
+                    flameTank: flame,
+                    jammerTruck: jammer,
+                    rocketCarrier: rocket,
+                    flakHalftrack: flak
+                )
+            ),
+            bossConfig: BossStageConfig(
+                name: "FROST COLOSSUS",
+                asset: "boss_frost_colossus",
+                maxHealth: 3800,
+                moveSpeed: 98,
+                spreadCooldown: 2.35,
+                heavyChargeDuration: 1.20,
+                heavyCooldown: 5.0,
+                spreadBulletDamage: 18,
+                heavyBulletDamage: 42,
+                scoreValue: 3500
             )
         )
     }

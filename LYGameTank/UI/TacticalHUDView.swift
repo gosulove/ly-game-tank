@@ -346,7 +346,7 @@ struct TacticalHUDView: View {
 
     private var rightRadarAndActions: some View {
         HStack(spacing: isRegularLayout ? 10 : 6) {
-            MiniRadarView(radarState: hudState.radarState, size: isRegularLayout ? 56 : 44)
+            MiniRadarView(radarState: hudState.radarState, size: isRegularLayout ? 56 : 44, isFrostStage: hudState.isFrostStage)
 
             VStack(spacing: 5) {
                 Button(action: onPauseToggle) {
@@ -444,34 +444,53 @@ struct TacticalHUDView: View {
 struct MiniRadarView: View {
     @ObservedObject var radarState: RadarHUDState
     let size: CGFloat
+    var isFrostStage: Bool = false
 
     var body: some View {
         ZStack {
             RoundedRectangle(cornerRadius: 6)
-                .fill(Color(red: 12 / 255, green: 24 / 255, blue: 16 / 255).opacity(0.96))
+                .fill(
+                    isFrostStage
+                        ? Color(red: 14 / 255, green: 24 / 255, blue: 34 / 255).opacity(0.96)
+                        : Color(red: 12 / 255, green: 24 / 255, blue: 16 / 255).opacity(0.96)
+                )
                 .overlay(
                     RoundedRectangle(cornerRadius: 6)
-                        .strokeBorder(TacticalPalette.desertSand.opacity(0.65), lineWidth: 1.4)
+                        .strokeBorder(
+                            isFrostStage ? Color(red: 92 / 255, green: 204 / 255, blue: 250 / 255).opacity(0.70) : TacticalPalette.desertSand.opacity(0.65),
+                            lineWidth: 1.4
+                        )
                 )
 
-            // Angled +30° Water Canal indicator across upper-left sector
-            Path { path in
-                path.move(to: CGPoint(x: size * 0.04, y: size * 0.60))
-                path.addLine(to: CGPoint(x: size * 0.88, y: size * 0.08))
+            if isFrostStage {
+                // Stage 1-2 Freight Railway & Refinery Haul Road diamond schematic
+                Path { path in
+                    path.move(to: CGPoint(x: size * 0.06, y: size * 0.72))
+                    path.addLine(to: CGPoint(x: size * 0.94, y: size * 0.16))
+                    path.move(to: CGPoint(x: size * 0.06, y: size * 0.16))
+                    path.addLine(to: CGPoint(x: size * 0.94, y: size * 0.72))
+                }
+                .stroke(Color.cyan.opacity(0.36), lineWidth: 1.4)
+            } else {
+                // Stage 1-1 Angled +30° Water Canal indicator across upper-left sector
+                Path { path in
+                    path.move(to: CGPoint(x: size * 0.04, y: size * 0.60))
+                    path.addLine(to: CGPoint(x: size * 0.88, y: size * 0.08))
+                }
+                .stroke(Color.cyan.opacity(0.32), lineWidth: 3.5)
             }
-            .stroke(Color.cyan.opacity(0.32), lineWidth: 3.5)
 
-            // ±30° Urban Crossroads schematic
+            // ±30° Urban Crossroads / Refinery Avenue schematic
             Path { path in
                 path.move(to: CGPoint(x: size * 0.08, y: size * 0.84))
                 path.addLine(to: CGPoint(x: size * 0.92, y: size * 0.24))
                 path.move(to: CGPoint(x: size * 0.08, y: size * 0.24))
                 path.addLine(to: CGPoint(x: size * 0.92, y: size * 0.84))
             }
-            .stroke(TacticalPalette.medGreen.opacity(0.32), lineWidth: 1.1)
+            .stroke(isFrostStage ? Color.white.opacity(0.28) : TacticalPalette.medGreen.opacity(0.32), lineWidth: 1.1)
 
             Circle()
-                .strokeBorder(TacticalPalette.medGreen.opacity(0.22), lineWidth: 0.7)
+                .strokeBorder((isFrostStage ? Color.cyan : TacticalPalette.medGreen).opacity(0.22), lineWidth: 0.7)
                 .padding(size * 0.22)
 
             ForEach(radarState.blips) { blip in

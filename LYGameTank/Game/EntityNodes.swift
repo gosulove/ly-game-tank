@@ -34,11 +34,50 @@ final class IsoTankNode: SKNode {
     var isInvincible: Bool = false
     var treadDistanceAccum: CGFloat = 0
 
+    // Stage 1-2 Polar combat state (Jammer EW buff, Flame burn DoT, Buggy/Flak multi-shot bursts)
+    var isJammerBuffed: Bool = false
+    var burnTicksRemaining: Int = 0
+    var burnTickTimer: TimeInterval = 0
+    var burstShotsRemaining: Int = 0
+    var burstShotTimer: TimeInterval = 0
+    var burstAimAngle: CGFloat = 0
+
     private var lastEnemyDirIndex: Int = -1
     private var lastPlayerDir8: Direction8?
     private var healthBarBG: SKShapeNode?
     private var healthBarFill: SKShapeNode?
+    private var jammerAuraNode: SKSpriteNode?
     private let barWidth: CGFloat = 58
+
+    /// Cached 160pt radius translucent cyan-blue EW jamming aura texture for `enemy_jammer_truck`.
+    private static let jammerAuraTexture: SKTexture = {
+        let size = CGSize(width: 320, height: 220)
+        let renderer = UIGraphicsImageRenderer(size: size)
+        let img = renderer.image { ctx in
+            let cg = ctx.cgContext
+            let center = CGPoint(x: size.width * 0.5, y: size.height * 0.5)
+            let colors = [
+                UIColor(red: 0.14, green: 0.72, blue: 1.0, alpha: 0.24).cgColor,
+                UIColor(red: 0.18, green: 0.78, blue: 1.0, alpha: 0.14).cgColor,
+                UIColor(red: 0.24, green: 0.86, blue: 1.0, alpha: 0.0).cgColor
+            ] as CFArray
+            if let grad = CGGradient(colorsSpace: CGColorSpaceCreateDeviceRGB(), colors: colors, locations: [0.0, 0.75, 1.0]) {
+                cg.saveGState()
+                cg.translateBy(x: center.x, y: center.y)
+                cg.scaleBy(x: 1.0, y: 0.68)
+                cg.drawRadialGradient(grad, startCenter: .zero, startRadius: 10, endCenter: .zero, endRadius: 154, options: [])
+                cg.restoreGState()
+            }
+            let ringRect = CGRect(x: 8, y: 12, width: size.width - 16, height: size.height - 24)
+            cg.setStrokeColor(UIColor(red: 0.34, green: 0.90, blue: 1.0, alpha: 0.68).cgColor)
+            cg.setLineWidth(3.0)
+            cg.setLineDash(phase: 0, lengths: [14, 10])
+            cg.strokeEllipse(in: ringRect)
+        }
+        let tex = SKTexture(image: img)
+        tex.filteringMode = .linear
+        return tex
+    }()
 
     init(
         isPlayer: Bool,
@@ -85,6 +124,20 @@ final class IsoTankNode: SKNode {
         hullSprite.zPosition = 0
         addChild(hullSprite)
 
+        // Electronic Warfare Jamming Aura (160pt radius) for Stage 1-2 Jammer Truck
+        if archetype == .jammerTruck {
+            let aura = SKSpriteNode(texture: Self.jammerAuraTexture, size: CGSize(width: 320, height: 220))
+            aura.position = CGPoint(x: 0, y: -16)
+            aura.zPosition = -2
+            aura.alpha = 0.84
+            addChild(aura)
+            aura.run(SKAction.repeatForever(SKAction.sequence([
+                SKAction.group([SKAction.scale(to: 1.06, duration: 0.72), SKAction.fadeAlpha(to: 0.96, duration: 0.72)]),
+                SKAction.group([SKAction.scale(to: 0.96, duration: 0.72), SKAction.fadeAlpha(to: 0.64, duration: 0.72)])
+            ])))
+            self.jammerAuraNode = aura
+        }
+
         // Smooth continuous circular rigid body tuned for 1.6x vehicles gliding cleanly past obstacles
         let body = SKPhysicsBody(circleOfRadius: collisionRadius, center: CGPoint(x: 0, y: -10))
         body.isDynamic = true
@@ -123,7 +176,9 @@ final class IsoTankNode: SKNode {
         self.healthBarBG = bg
 
         let fill = SKShapeNode(rectOf: CGSize(width: barWidth - 2.5, height: 4.0), cornerRadius: 1.5)
-        fill.fillColor = UIColor(red: 0.94, green: 0.28, blue: 0.06, alpha: 1.0)
+        fill.fillColor = (archetype == .jammerTruck)
+            ? UIColor(red: 0.24, green: 0.84, blue: 1.0, alpha: 1.0)
+            : UIColor(red: 0.94, green: 0.28, blue: 0.06, alpha: 1.0)
         fill.strokeColor = .clear
         fill.zPosition = 1
         bg.addChild(fill)
@@ -160,7 +215,9 @@ final class IsoTankNode: SKNode {
     @discardableResult
     func takeDamage(_ amount: Int) -> Bool {
         if isInvincible || (isPlayer && invulnerableTimer > 0) { return false }
-        health = max(0, health - amount)
+        // Allies inside a Jammer Truck's 160pt EW aura gain 20% incoming damage reduction
+        let effectiveAmount = (!isPlayer && isJammerBuffed) ? max(1, Int(Double(amount) * 0.80)) : amount
+        health = max(0, health - effectiveAmount)
 
         if !isPlayer, let bg = healthBarBG, let fill = healthBarFill {
             bg.isHidden = false
@@ -169,8 +226,11 @@ final class IsoTankNode: SKNode {
             fill.position.x = -(barWidth - 2.5) * (1.0 - ratio) * 0.5
         }
 
+        let flashColor: UIColor = (!isPlayer && isJammerBuffed)
+            ? UIColor(red: 0.26, green: 0.86, blue: 1.0, alpha: 1.0)
+            : UIColor(red: 1.0, green: 0.48, blue: 0.14, alpha: 1.0)
         let flash = SKAction.sequence([
-            SKAction.colorize(with: UIColor(red: 1.0, green: 0.48, blue: 0.14, alpha: 1.0), colorBlendFactor: 0.72, duration: 0.04),
+            SKAction.colorize(with: flashColor, colorBlendFactor: 0.72, duration: 0.04),
             SKAction.colorize(withColorBlendFactor: 0.0, duration: 0.09)
         ])
         hullSprite.run(flash, withKey: "hitFlash")
@@ -194,12 +254,19 @@ final class IsoTankNode: SKNode {
             return CGPoint(x: position.x + offset.x, y: position.y + offset.y)
         }
 
-        // Enemy tanks use 16-dir upright SW/SE concept poses; align muzzle to their active barrel hemisphere
+        // Enemy units use canonical 16-dir upright poses (0..7 = SE right hemisphere, 8..15 = SW left hemisphere)
         let dirIdx = IsoAngleMath.directionIndex16(mathAngle: hullAngle)
         let facingRightHemisphere = (dirIdx < 8)
         let scale = visualSize.width / 148.0
+        let lateralBarrel: CGFloat
+        if archetype == .flakHalftrack || archetype == .snowBuggy {
+            lateralBarrel = (useLeftBarrel ? -5.0 : 5.0)
+            useLeftBarrel.toggle()
+        } else {
+            lateralBarrel = 0
+        }
         let baseX: CGFloat = facingRightHemisphere ? 48.0 : -48.0
-        let baseY: CGFloat = -6.0 + sin(hullAngle) * 16.0
+        let baseY: CGFloat = -6.0 + sin(hullAngle) * 16.0 + lateralBarrel
         return CGPoint(x: position.x + baseX * scale, y: position.y + baseY * scale)
     }
 
@@ -222,11 +289,12 @@ final class IsoTankNode: SKNode {
     }
 }
 
-// MARK: - 1.6x Enlarged 16-Direction 2.5D Isometric Boss Node (IRON BEHEMOTH + Enrage Phase <40% HP)
+// MARK: - 16-Direction 2.5D Isometric Boss Node (IRON BEHEMOTH & FROST COLOSSUS + Enrage Phase <40% HP)
 
 final class IsoBossNode: SKNode {
     let config: BossStageConfig
-    let visualSize = CGSize(width: 264, height: 264)
+    let visualSize: CGSize
+    var isFrostColossus: Bool { config.asset == "boss_frost_colossus" }
 
     private let sprite: SKSpriteNode
     private let textures: [SKTexture]
@@ -244,8 +312,11 @@ final class IsoBossNode: SKNode {
     var patrolPhase: CGFloat = 0
     var spreadTimer: TimeInterval = 1.5
     var heavyTimer: TimeInterval = 4.0
+    var cryoRingTimer: TimeInterval = 2.4
+    var reinforcementTimer: TimeInterval = 3.0
     var isChargingHeavy: Bool = false
     var heavyChargeElapsed: TimeInterval = 0
+    var lockedRailgunAim: CGFloat = -.pi / 2
     var damageSmokeTimer: TimeInterval = 0
     var treadDistanceAccum: CGFloat = 0
 
@@ -261,16 +332,18 @@ final class IsoBossNode: SKNode {
         self.config = config
         self.health = config.maxHealth
         self.maxHealth = config.maxHealth
+        let frost = (config.asset == "boss_frost_colossus")
+        self.visualSize = frost ? CGSize(width: 276, height: 276) : CGSize(width: 264, height: 264)
 
-        self.textures = AssetManager.shared.directionalVehicleTextures(prefix: config.asset, fallbackSize: CGSize(width: 264, height: 264))
-        self.sprite = SKSpriteNode(texture: textures[6], size: visualSize)
+        self.textures = AssetManager.shared.directionalVehicleTextures(prefix: config.asset, fallbackSize: visualSize)
+        self.sprite = SKSpriteNode(texture: textures[frost ? 10 : 6], size: visualSize)
         super.init()
 
-        self.name = "boss_iron_behemoth"
+        self.name = config.asset
         sprite.zPosition = 0
         addChild(sprite)
 
-        let body = SKPhysicsBody(circleOfRadius: 74, center: CGPoint(x: 0, y: -18))
+        let body = SKPhysicsBody(circleOfRadius: frost ? 78 : 74, center: CGPoint(x: 0, y: -18))
         body.isDynamic = true
         body.affectedByGravity = false
         body.allowsRotation = false
@@ -297,34 +370,34 @@ final class IsoBossNode: SKNode {
         }
     }
 
-    /// Triggers Boss Enrage Phase (<40% HP): glowing crimson-orange armor overheat & fiery aura.
+    /// Triggers Boss Enrage Phase (<40% HP): glowing crimson-orange exhaust radiator overheat & fiery aura.
     func activateEnrageMode() {
         guard !isEnraged else { return }
         isEnraged = true
+        cryoRingTimer = 1.0
+        reinforcementTimer = 1.5
 
-        // Pulsing fiery overheat tint on the Boss armor chassis
         let heatPulse = SKAction.repeatForever(SKAction.sequence([
             SKAction.colorize(with: UIColor(red: 1.0, green: 0.24, blue: 0.04, alpha: 1.0), colorBlendFactor: 0.34, duration: 0.28),
             SKAction.colorize(with: UIColor(red: 1.0, green: 0.42, blue: 0.08, alpha: 1.0), colorBlendFactor: 0.12, duration: 0.28)
         ]))
         sprite.run(heatPulse, withKey: "enrageHeat")
 
-        // Subtle crimson-orange ground shock aura underneath the Boss
-        let auraSize = CGSize(width: 230, height: 146)
+        let auraSize = CGSize(width: 236, height: 150)
         let renderer = UIGraphicsImageRenderer(size: auraSize)
         let img = renderer.image { ctx in
             let cg = ctx.cgContext
             let center = CGPoint(x: auraSize.width * 0.5, y: auraSize.height * 0.5)
             let colors = [
-                UIColor(red: 1.0, green: 0.30, blue: 0.04, alpha: 0.55).cgColor,
-                UIColor(red: 0.96, green: 0.12, blue: 0.0, alpha: 0.22).cgColor,
+                UIColor(red: 1.0, green: 0.30, blue: 0.04, alpha: 0.58).cgColor,
+                UIColor(red: 0.96, green: 0.12, blue: 0.0, alpha: 0.24).cgColor,
                 UIColor(red: 0.96, green: 0.12, blue: 0.0, alpha: 0.0).cgColor
             ] as CFArray
             if let grad = CGGradient(colorsSpace: CGColorSpaceCreateDeviceRGB(), colors: colors, locations: [0.0, 0.60, 1.0]) {
                 cg.saveGState()
                 cg.translateBy(x: center.x, y: center.y)
                 cg.scaleBy(x: 1.0, y: 0.64)
-                cg.drawRadialGradient(grad, startCenter: .zero, startRadius: 12, endCenter: .zero, endRadius: 112, options: [])
+                cg.drawRadialGradient(grad, startCenter: .zero, startRadius: 12, endCenter: .zero, endRadius: 114, options: [])
                 cg.restoreGState()
             }
         }
@@ -343,8 +416,11 @@ final class IsoBossNode: SKNode {
     func takeDamage(_ amount: Int) -> Bool {
         health = max(0, health - amount)
         let restoreBlend: CGFloat = isEnraged ? 0.24 : 0.0
+        let hitTint: UIColor = isFrostColossus
+            ? UIColor(red: 0.45, green: 0.90, blue: 1.0, alpha: 1.0)
+            : UIColor(red: 1.0, green: 0.55, blue: 0.14, alpha: 1.0)
         sprite.run(SKAction.sequence([
-            SKAction.colorize(with: UIColor(red: 1.0, green: 0.55, blue: 0.14, alpha: 1.0), colorBlendFactor: 0.62, duration: 0.04),
+            SKAction.colorize(with: hitTint, colorBlendFactor: 0.60, duration: 0.04),
             SKAction.colorize(with: UIColor(red: 1.0, green: 0.26, blue: 0.04, alpha: 1.0), colorBlendFactor: restoreBlend, duration: 0.08)
         ]), withKey: "bossFlash")
         return health <= 0
@@ -357,15 +433,15 @@ final class IsoBossNode: SKNode {
     }
 
     var leftCannonMuzzleWorldPos: CGPoint {
-        let dx = cos(headingAngle) * 72.0 - sin(headingAngle) * 38.0
-        let dy = sin(headingAngle) * 45.0 + cos(headingAngle) * 24.0
-        return CGPoint(x: position.x + dx, y: position.y + dy + 20.0)
+        let dx = cos(headingAngle) * 70.0 - sin(headingAngle) * 42.0
+        let dy = sin(headingAngle) * 44.0 + cos(headingAngle) * 26.0
+        return CGPoint(x: position.x + dx, y: position.y + dy + 24.0)
     }
 
     var rightCannonMuzzleWorldPos: CGPoint {
-        let dx = cos(headingAngle) * 72.0 + sin(headingAngle) * 38.0
-        let dy = sin(headingAngle) * 45.0 - cos(headingAngle) * 24.0
-        return CGPoint(x: position.x + dx, y: position.y + dy + 20.0)
+        let dx = cos(headingAngle) * 70.0 + sin(headingAngle) * 42.0
+        let dy = sin(headingAngle) * 44.0 - cos(headingAngle) * 26.0
+        return CGPoint(x: position.x + dx, y: position.y + dy + 24.0)
     }
 
     func beginHeavyCharge(targetPoint: CGPoint, in fxLayer: SKNode) {
@@ -373,25 +449,36 @@ final class IsoBossNode: SKNode {
         heavyChargeElapsed = 0
 
         let orb = SKShapeNode(circleOfRadius: isEnraged ? 12 : 9)
-        orb.fillColor = isEnraged
-            ? UIColor(red: 1.0, green: 0.36, blue: 0.06, alpha: 1.0)
-            : UIColor(red: 1.0, green: 0.80, blue: 0.20, alpha: 0.96)
-        orb.strokeColor = isEnraged
-            ? UIColor(red: 1.0, green: 0.86, blue: 0.24, alpha: 1.0)
-            : UIColor(red: 0.94, green: 0.34, blue: 0.0, alpha: 1.0)
+        if isFrostColossus {
+            orb.fillColor = UIColor(red: 0.78, green: 0.98, blue: 1.0, alpha: 1.0)
+            orb.strokeColor = UIColor(red: 0.10, green: 0.72, blue: 1.0, alpha: 1.0)
+        } else {
+            orb.fillColor = isEnraged
+                ? UIColor(red: 1.0, green: 0.36, blue: 0.06, alpha: 1.0)
+                : UIColor(red: 1.0, green: 0.80, blue: 0.20, alpha: 0.96)
+            orb.strokeColor = isEnraged
+                ? UIColor(red: 1.0, green: 0.86, blue: 0.24, alpha: 1.0)
+                : UIColor(red: 0.94, green: 0.34, blue: 0.0, alpha: 1.0)
+        }
         orb.lineWidth = isEnraged ? 4.2 : 3.5
         orb.zPosition = 3600
         orb.position = mainCannonMuzzleWorldPos
         fxLayer.addChild(orb)
         let chargeDur = isEnraged ? (config.heavyChargeDuration * 0.85) : config.heavyChargeDuration
-        orb.run(SKAction.scale(to: isEnraged ? 3.1 : 2.6, duration: chargeDur))
+        orb.run(SKAction.scale(to: isEnraged ? 3.2 : 2.7, duration: chargeDur))
         self.chargeOrb = orb
 
         let line = SKShapeNode()
-        line.strokeColor = isEnraged
-            ? UIColor(red: 1.0, green: 0.16, blue: 0.02, alpha: 0.82)
-            : UIColor(red: 1.0, green: 0.28, blue: 0.05, alpha: 0.62)
-        line.lineWidth = isEnraged ? 4.2 : 3.2
+        if isFrostColossus {
+            // Vivid bright cyan-blue 1.2s magnetic railgun laser sighting beam!
+            line.strokeColor = UIColor(red: 0.20, green: 0.86, blue: 1.0, alpha: 0.92)
+            line.lineWidth = isEnraged ? 5.0 : 4.0
+        } else {
+            line.strokeColor = isEnraged
+                ? UIColor(red: 1.0, green: 0.16, blue: 0.02, alpha: 0.82)
+                : UIColor(red: 1.0, green: 0.28, blue: 0.05, alpha: 0.62)
+            line.lineWidth = isEnraged ? 4.2 : 3.2
+        }
         line.zPosition = 3550
         fxLayer.addChild(line)
         self.aimSightLine = line
@@ -406,7 +493,8 @@ final class IsoBossNode: SKNode {
         let dx = targetPoint.x - start.x
         let dy = targetPoint.y - start.y
         let len = max(1, hypot(dx, dy))
-        let end = CGPoint(x: start.x + (dx / len) * 900, y: start.y + (dy / len) * 900)
+        lockedRailgunAim = atan2(dy, dx)
+        let end = CGPoint(x: start.x + (dx / len) * 980, y: start.y + (dy / len) * 980)
         path.move(to: start)
         path.addLine(to: end)
         line.path = path
@@ -424,11 +512,19 @@ final class IsoBossNode: SKNode {
 
 // MARK: - GPU-Batched High-Visibility Tracer Projectile Node (1 Sprite Per Shell, 0 Glow Shaders)
 
+enum ProjectileStyle {
+    case standard
+    case flame
+    case railgunBeam
+    case cryoBolt
+}
+
 final class ProjectileNode: SKSpriteNode {
     let isPlayerOwned: Bool
     let isHeavyShell: Bool
     let piercesBrick: Bool
     let weaponTier: Int
+    let style: ProjectileStyle
     let damage: Int
     private var hasHit: Bool = false
 
@@ -456,6 +552,51 @@ final class ProjectileNode: SKSpriteNode {
         headFill: UIColor(red: 1.0, green: 0.38, blue: 0.14, alpha: 1.0),
         headStroke: UIColor(red: 1.0, green: 0.84, blue: 0.38, alpha: 1.0)
     )
+    private static let flameJetTex: SKTexture = {
+        let size = CGSize(width: 38, height: 48)
+        let renderer = UIGraphicsImageRenderer(size: size)
+        let img = renderer.image { ctx in
+            let cg = ctx.cgContext
+            let center = CGPoint(x: size.width * 0.5, y: size.height * 0.44)
+            let colors = [
+                UIColor(red: 1.0, green: 0.96, blue: 0.56, alpha: 0.98).cgColor,
+                UIColor(red: 1.0, green: 0.46, blue: 0.06, alpha: 0.88).cgColor,
+                UIColor(red: 0.92, green: 0.14, blue: 0.02, alpha: 0.0).cgColor
+            ] as CFArray
+            if let grad = CGGradient(colorsSpace: CGColorSpaceCreateDeviceRGB(), colors: colors, locations: [0.0, 0.52, 1.0]) {
+                cg.drawRadialGradient(grad, startCenter: center, startRadius: 2, endCenter: center, endRadius: 19, options: [])
+            }
+        }
+        let tex = SKTexture(image: img)
+        tex.filteringMode = .linear
+        return tex
+    }()
+    private static let railgunBeamTex: SKTexture = {
+        let size = CGSize(width: 48, height: 118)
+        let renderer = UIGraphicsImageRenderer(size: size)
+        let img = renderer.image { ctx in
+            let cg = ctx.cgContext
+            let cx = size.width * 0.5
+            UIColor(red: 0.10, green: 0.72, blue: 1.0, alpha: 0.48).setFill()
+            cg.addPath(UIBezierPath(roundedRect: CGRect(x: cx - 15, y: 6, width: 30, height: 106), cornerRadius: 15).cgPath)
+            cg.fillPath()
+            UIColor(red: 0.36, green: 0.92, blue: 1.0, alpha: 0.90).setFill()
+            cg.addPath(UIBezierPath(roundedRect: CGRect(x: cx - 8, y: 8, width: 16, height: 100), cornerRadius: 8).cgPath)
+            cg.fillPath()
+            UIColor.white.setFill()
+            cg.addPath(UIBezierPath(roundedRect: CGRect(x: cx - 4, y: 10, width: 8, height: 92), cornerRadius: 4).cgPath)
+            cg.fillPath()
+        }
+        let tex = SKTexture(image: img)
+        tex.filteringMode = .linear
+        return tex
+    }()
+    private static let cryoBoltTex: SKTexture = renderTracerTexture(
+        size: CGSize(width: 28, height: 56),
+        glowColor: UIColor(red: 0.20, green: 0.82, blue: 1.0, alpha: 0.78),
+        headFill: UIColor(red: 0.86, green: 0.98, blue: 1.0, alpha: 1.0),
+        headStroke: UIColor(red: 0.10, green: 0.58, blue: 0.98, alpha: 1.0)
+    )
     private static let heavyShellTex: SKTexture = {
         let size = CGSize(width: 52, height: 84)
         let renderer = UIGraphicsImageRenderer(size: size)
@@ -463,12 +604,10 @@ final class ProjectileNode: SKSpriteNode {
             let cg = ctx.cgContext
             let cx = size.width * 0.5
             let headY: CGFloat = 24
-            // Glowing tail
             let tailRect = CGRect(x: cx - 9, y: headY, width: 18, height: 48)
             UIColor(red: 0.96, green: 0.36, blue: 0.02, alpha: 0.55).setFill()
             cg.addPath(UIBezierPath(roundedRect: tailRect, cornerRadius: 9).cgPath)
             cg.fillPath()
-            // Outer radial halo
             let colors = [
                 UIColor(red: 1.0, green: 0.94, blue: 0.60, alpha: 1.0).cgColor,
                 UIColor(red: 0.96, green: 0.36, blue: 0.02, alpha: 0.92).cgColor,
@@ -477,7 +616,6 @@ final class ProjectileNode: SKSpriteNode {
             if let grad = CGGradient(colorsSpace: CGColorSpaceCreateDeviceRGB(), colors: colors, locations: [0.0, 0.52, 1.0]) {
                 cg.drawRadialGradient(grad, startCenter: CGPoint(x: cx, y: headY), startRadius: 3, endCenter: CGPoint(x: cx, y: headY), endRadius: 24, options: [])
             }
-            // Bright white core
             UIColor.white.setFill()
             cg.fillEllipse(in: CGRect(x: cx - 7, y: headY - 7, width: 14, height: 14))
         }
@@ -491,17 +629,14 @@ final class ProjectileNode: SKSpriteNode {
         let img = renderer.image { ctx in
             let cg = ctx.cgContext
             let cx = size.width * 0.5
-            // Soft outer tracer glow tail
             let glowRect = CGRect(x: cx - size.width * 0.28, y: 6, width: size.width * 0.56, height: size.height - 10)
             glowColor.withAlphaComponent(0.38).setFill()
             cg.addPath(UIBezierPath(roundedRect: glowRect, cornerRadius: glowRect.width * 0.5).cgPath)
             cg.fillPath()
-            // Inner bright tail streak
             let tailRect = CGRect(x: cx - size.width * 0.14, y: 14, width: size.width * 0.28, height: size.height - 18)
             glowColor.setFill()
             cg.addPath(UIBezierPath(roundedRect: tailRect, cornerRadius: tailRect.width * 0.5).cgPath)
             cg.fillPath()
-            // Armored tracer tip
             let headW = size.width * 0.34
             let headH = size.height * 0.38
             let headRect = CGRect(x: cx - headW * 0.5, y: 4, width: headW, height: headH)
@@ -524,6 +659,7 @@ final class ProjectileNode: SKSpriteNode {
         isHeavyShell: Bool = false,
         piercesBrick: Bool = false,
         weaponTier: Int = 1,
+        style: ProjectileStyle = .standard,
         damage: Int,
         velocity: CGVector,
         startPosition: CGPoint
@@ -532,31 +668,47 @@ final class ProjectileNode: SKSpriteNode {
         self.isHeavyShell = isHeavyShell
         self.piercesBrick = piercesBrick
         self.weaponTier = weaponTier
+        self.style = style
         self.damage = damage
 
         let tex: SKTexture
         let spriteSize: CGSize
         let radius: CGFloat
-        if isHeavyShell {
-            tex = Self.heavyShellTex
-            spriteSize = CGSize(width: 48, height: 78)
-            radius = 14.0
-        } else if isPlayerOwned && weaponTier >= 3 {
-            tex = Self.playerTier3Tex
-            spriteSize = CGSize(width: 28, height: 58)
-            radius = 6.8
-        } else if isPlayerOwned && weaponTier == 2 {
-            tex = Self.playerTier2Tex
-            spriteSize = CGSize(width: 24, height: 50)
-            radius = 5.8
-        } else if isPlayerOwned {
-            tex = Self.playerTier1Tex
-            spriteSize = CGSize(width: 22, height: 46)
-            radius = 5.6
-        } else {
-            tex = Self.enemyTracerTex
-            spriteSize = CGSize(width: 24, height: 50)
-            radius = 6.0
+        switch style {
+        case .flame:
+            tex = Self.flameJetTex
+            spriteSize = CGSize(width: 34, height: 42)
+            radius = 12.0
+        case .railgunBeam:
+            tex = Self.railgunBeamTex
+            spriteSize = CGSize(width: 44, height: 112)
+            radius = 15.0
+        case .cryoBolt:
+            tex = Self.cryoBoltTex
+            spriteSize = CGSize(width: 26, height: 52)
+            radius = 7.0
+        case .standard:
+            if isHeavyShell {
+                tex = Self.heavyShellTex
+                spriteSize = CGSize(width: 48, height: 78)
+                radius = 14.0
+            } else if isPlayerOwned && weaponTier >= 3 {
+                tex = Self.playerTier3Tex
+                spriteSize = CGSize(width: 28, height: 58)
+                radius = 6.8
+            } else if isPlayerOwned && weaponTier == 2 {
+                tex = Self.playerTier2Tex
+                spriteSize = CGSize(width: 24, height: 50)
+                radius = 5.8
+            } else if isPlayerOwned {
+                tex = Self.playerTier1Tex
+                spriteSize = CGSize(width: 22, height: 46)
+                radius = 5.6
+            } else {
+                tex = Self.enemyTracerTex
+                spriteSize = CGSize(width: 24, height: 50)
+                radius = 6.0
+            }
         }
 
         super.init(texture: tex, color: .clear, size: spriteSize)
@@ -578,11 +730,21 @@ final class ProjectileNode: SKSpriteNode {
         body.categoryBitMask = isPlayerOwned ? PhysicsCategory.playerBullet : PhysicsCategory.enemyBullet
         body.collisionBitMask = PhysicsCategory.none
         if isPlayerOwned {
-            body.contactTestBitMask = PhysicsCategory.enemy | PhysicsCategory.boss | PhysicsCategory.brick | PhysicsCategory.steel | PhysicsCategory.sandbag | PhysicsCategory.hq | PhysicsCategory.worldBorder | PhysicsCategory.enemyBullet
+            body.contactTestBitMask = PhysicsCategory.enemy | PhysicsCategory.boss | PhysicsCategory.brick | PhysicsCategory.steel | PhysicsCategory.sandbag | PhysicsCategory.hq | PhysicsCategory.worldBorder | PhysicsCategory.enemyBullet | PhysicsCategory.fuelPipeline
         } else {
-            body.contactTestBitMask = PhysicsCategory.player | PhysicsCategory.brick | PhysicsCategory.steel | PhysicsCategory.sandbag | PhysicsCategory.hq | PhysicsCategory.worldBorder
+            body.contactTestBitMask = PhysicsCategory.player | PhysicsCategory.brick | PhysicsCategory.steel | PhysicsCategory.sandbag | PhysicsCategory.hq | PhysicsCategory.worldBorder | PhysicsCategory.fuelPipeline
         }
         self.physicsBody = body
+
+        if style == .flame {
+            run(SKAction.sequence([
+                SKAction.group([
+                    SKAction.scale(to: 1.45, duration: 0.72),
+                    SKAction.sequence([SKAction.wait(forDuration: 0.48), SKAction.fadeOut(withDuration: 0.30)])
+                ]),
+                SKAction.removeFromParent()
+            ]))
+        }
     }
 
     required init?(coder aDecoder: NSCoder) {

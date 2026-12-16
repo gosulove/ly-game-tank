@@ -76,6 +76,96 @@ enum IsometricEnvironmentBuilder {
         return tex
     }()
 
+    /// Cached weathered winter frosted-concrete road texture matching `tile_snow_rail_cross` concrete slabs.
+    private static let frostedConcreteTexture: SKTexture = {
+        let size = CGSize(width: 256, height: 128)
+        let renderer = UIGraphicsImageRenderer(size: size)
+        let image = renderer.image { ctx in
+            let cg = ctx.cgContext
+            // Pale frosty winter industrial concrete matching tile_snow_rail_cross slab tone
+            UIColor(red: 0.67, green: 0.69, blue: 0.70, alpha: 1.0).setFill()
+            cg.fill(CGRect(origin: .zero, size: size))
+
+            // Dark slushy armored tire-track lanes
+            UIColor(red: 0.48, green: 0.50, blue: 0.52, alpha: 0.34).setFill()
+            cg.fill(CGRect(x: 0, y: 22, width: 256, height: 24))
+            cg.fill(CGRect(x: 0, y: 82, width: 256, height: 24))
+
+            // Concrete slab expansion joints
+            cg.setStrokeColor(UIColor(red: 0.34, green: 0.36, blue: 0.38, alpha: 0.55).cgColor)
+            cg.setLineWidth(2.0)
+            for sx: CGFloat in [64, 128, 192] {
+                cg.move(to: CGPoint(x: sx, y: 0))
+                cg.addLine(to: CGPoint(x: sx, y: 128))
+            }
+            cg.move(to: CGPoint(x: 0, y: 64))
+            cg.addLine(to: CGPoint(x: 256, y: 64))
+            cg.strokePath()
+
+            // Snow drifts & frost grit along slab edges
+            var seed: UInt64 = 0x7F4A_22D1
+            func nextRand() -> CGFloat {
+                seed = seed &* 6364136223846793005 &+ 1442695040888963407
+                return CGFloat((seed >> 33) & 0xFFFF) / 65535.0
+            }
+            for _ in 0..<240 {
+                let x = nextRand() * 256
+                let y = nextRand() * 128
+                let w = 2.0 + nextRand() * 6.0
+                if nextRand() > 0.38 {
+                    UIColor(red: 0.88, green: 0.92, blue: 0.96, alpha: 0.34).setFill()
+                } else {
+                    UIColor(red: 0.36, green: 0.38, blue: 0.40, alpha: 0.22).setFill()
+                }
+                cg.fill(CGRect(x: x, y: y, width: w, height: w * 0.7))
+            }
+        }
+        let tex = SKTexture(image: image)
+        tex.filteringMode = .linear
+        return tex
+    }()
+
+    /// Cached 45° industrial freight railway texture (frosty ballast + timber sleepers + twin steel rails).
+    private static let freightRailTrackTexture: SKTexture = {
+        let size = CGSize(width: 256, height: 118)
+        let renderer = UIGraphicsImageRenderer(size: size)
+        let image = renderer.image { ctx in
+            let cg = ctx.cgContext
+
+            // Frosted gravel ballast bed
+            UIColor(red: 0.56, green: 0.57, blue: 0.56, alpha: 0.92).setFill()
+            cg.fill(CGRect(x: 0, y: 12, width: 256, height: 94))
+
+            // Snow-dusted ballast edges
+            UIColor(red: 0.82, green: 0.87, blue: 0.92, alpha: 0.65).setFill()
+            cg.fill(CGRect(x: 0, y: 6, width: 256, height: 10))
+            cg.fill(CGRect(x: 0, y: 102, width: 256, height: 10))
+
+            // Weathered wooden crossties (sleepers)
+            var sx: CGFloat = 6
+            while sx < 256 {
+                UIColor(red: 0.26, green: 0.22, blue: 0.19, alpha: 0.95).setFill()
+                cg.fill(CGRect(x: sx, y: 20, width: 11, height: 78))
+                UIColor(red: 0.40, green: 0.35, blue: 0.30, alpha: 0.65).setFill()
+                cg.fill(CGRect(x: sx + 2, y: 22, width: 4, height: 74))
+                sx += 24
+            }
+
+            // Twin industrial steel rails with specular ice sheen
+            for railY: CGFloat in [34, 78] {
+                UIColor(red: 0.16, green: 0.15, blue: 0.15, alpha: 0.95).setFill()
+                cg.fill(CGRect(x: 0, y: railY - 2, width: 256, height: 9))
+                UIColor(red: 0.54, green: 0.44, blue: 0.36, alpha: 0.95).setFill()
+                cg.fill(CGRect(x: 0, y: railY, width: 256, height: 5))
+                UIColor(red: 0.84, green: 0.88, blue: 0.92, alpha: 0.82).setFill()
+                cg.fill(CGRect(x: 0, y: railY + 1, width: 256, height: 2))
+            }
+        }
+        let tex = SKTexture(image: image)
+        tex.filteringMode = .linear
+        return tex
+    }()
+
     /// Builds all static battlefield layers into a temporary offscreen container and bakes them via
     /// `SKView.texture(from:crop:)` into a single `SKSpriteNode` (reducing ~490 nodes to 1), while
     /// keeping only lightweight batched water glints and returning static decorative props for culling.
@@ -93,9 +183,11 @@ enum IsometricEnvironmentBuilder {
         let bakeRect = CGRect(x: -bakePad, y: -bakePad, width: worldW + bakePad * 2.0, height: worldH + bakePad * 2.0)
 
         let bakeContainer = SKNode()
+        let isFrost = stage.isFrostRefinery
 
-        // 1. Tiled seamless photorealistic battlefield dirt ground covering full baked canvas
-        let groundTex = AssetManager.shared.tileTexture(named: "tile_ground", fallbackSize: CGSize(width: 256, height: 256))
+        // 1. Tiled seamless photorealistic ground covering full baked canvas (dirt for 1-1, snowfield for 1-2)
+        let groundAsset = stage.groundTileAsset ?? (isFrost ? "tile_snow_ground" : "tile_ground")
+        let groundTex = AssetManager.shared.tileTexture(named: groundAsset, fallbackSize: CGSize(width: 256, height: 256))
         let tileSpan: CGFloat = 256
         let minX = Int(floor(bakeRect.minX / tileSpan) * tileSpan)
         let maxX = Int(ceil(bakeRect.maxX / tileSpan) * tileSpan)
@@ -117,29 +209,36 @@ enum IsometricEnvironmentBuilder {
 
         // 2. Subtle battlefield tactical perimeter boundary line
         let borderRect = SKShapeNode(rect: CGRect(x: 0, y: 0, width: worldW, height: worldH))
-        borderRect.strokeColor = UIColor(red: 0.90, green: 0.32, blue: 0.0, alpha: 0.32)
+        borderRect.strokeColor = isFrost
+            ? UIColor(red: 0.24, green: 0.72, blue: 0.96, alpha: 0.40)
+            : UIColor(red: 0.90, green: 0.32, blue: 0.0, alpha: 0.32)
         borderRect.lineWidth = 5
         borderRect.fillColor = .clear
         borderRect.zPosition = 8
         bakeContainer.addChild(borderRect)
 
-        // Compute dash-exclusion zones (concept crossroads tile, T-junctions & bridges) so yellow stripes stop cleanly
+        // Compute dash-exclusion zones (crossroads, rail crossings, T-junctions & bridges)
         let plazaCenter = stage.roads.intersectionCenter.cgPoint
         var dashExclusions: [(CGPoint, CGFloat)] = [(plazaCenter, 265.0)]
-
-        let canalAngleRad = CGFloat(stage.canal.angleDeg) * .pi / 180.0
-        let canalCos = cos(canalAngleRad)
-        let canalSin = sin(canalAngleRad)
-        for bridge in stage.canal.bridges {
-            let off = CGFloat(bridge.offsetAlongCanal)
-            let bPos = CGPoint(
-                x: CGFloat(stage.canal.originX) + off * canalCos,
-                y: CGFloat(stage.canal.originY) + off * canalSin
-            )
-            dashExclusions.append((bPos, max(CGFloat(stage.canal.width) * 0.95, CGFloat(bridge.width) * 0.72)))
+        for rc in stage.railCrossings ?? [] {
+            dashExclusions.append((rc.cgPoint, 185.0))
         }
 
-        // Detect T-junctions where a secondary road terminates on the primary avenue (e.g. Road 2 -> Road 0)
+        if let canal = stage.canal {
+            let canalAngleRad = CGFloat(canal.angleDeg) * .pi / 180.0
+            let canalCos = cos(canalAngleRad)
+            let canalSin = sin(canalAngleRad)
+            for bridge in canal.bridges {
+                let off = CGFloat(bridge.offsetAlongCanal)
+                let bPos = CGPoint(
+                    x: CGFloat(canal.originX) + off * canalCos,
+                    y: CGFloat(canal.originY) + off * canalSin
+                )
+                dashExclusions.append((bPos, max(CGFloat(canal.width) * 0.95, CGFloat(bridge.width) * 0.72)))
+            }
+        }
+
+        // Detect T-junctions where a secondary road terminates on the primary avenue
         var tJunctions: [(center: CGPoint, mainWidth: CGFloat, branchWidth: CGFloat)] = []
         if let mainRoad = stage.roads.segments.first, stage.roads.segments.count >= 3 {
             let mainA = CGPoint(x: mainRoad.startX, y: mainRoad.startY)
@@ -153,47 +252,81 @@ enum IsometricEnvironmentBuilder {
             }
         }
 
-        // 3. Two-lane weathered cracked-asphalt urban roads aligned strictly to ±30° isometric axes
-        for seg in stage.roads.segments {
-            addAsphaltRoadSegment(
-                from: CGPoint(x: seg.startX, y: seg.startY),
-                to: CGPoint(x: seg.endX, y: seg.endY),
-                width: CGFloat(seg.width),
-                exclusions: dashExclusions,
+        if isFrost {
+            // 3A. Stage 1-2 Frosted Concrete Haul Roads + Industrial Freight Railways
+            for seg in stage.roads.segments {
+                addFrostedConcreteRoadSegment(
+                    from: CGPoint(x: seg.startX, y: seg.startY),
+                    to: CGPoint(x: seg.endX, y: seg.endY),
+                    width: CGFloat(seg.width),
+                    into: bakeContainer
+                )
+            }
+            for rail in stage.railways ?? [] {
+                addFreightRailwaySegment(
+                    from: CGPoint(x: rail.startX, y: rail.startY),
+                    to: CGPoint(x: rail.endX, y: rail.endY),
+                    width: CGFloat(rail.width),
+                    into: bakeContainer
+                )
+            }
+            // Stamp photorealistic 45° frosted rail crossing tiles (`tile_snow_rail_cross`) at all rail/road junctions
+            let crossAsset = stage.crosswalkTileAsset ?? "tile_snow_rail_cross"
+            let crossTex = AssetManager.shared.stage2Texture(named: crossAsset, fallbackSize: CGSize(width: 430, height: 248))
+            for rc in stage.railCrossings ?? [plazaCenter] {
+                let crossing = SKSpriteNode(texture: crossTex, size: CGSize(width: 480, height: 278))
+                crossing.position = rc.cgPoint
+                crossing.zPosition = 26
+                bakeContainer.addChild(crossing)
+            }
+        } else {
+            // 3B. Stage 1-1 Two-lane weathered cracked-asphalt urban roads aligned strictly to ±30° isometric axes
+            for seg in stage.roads.segments {
+                addAsphaltRoadSegment(
+                    from: CGPoint(x: seg.startX, y: seg.startY),
+                    to: CGPoint(x: seg.endX, y: seg.endY),
+                    width: CGFloat(seg.width),
+                    exclusions: dashExclusions,
+                    into: bakeContainer
+                )
+            }
+
+            // 4. Photorealistic 45° Concept Crosswalk Intersection Tile (`tile_crosswalk_iso`) + T-junction caps
+            addCleanCrossroadsIntersection(
+                center: plazaCenter,
+                laneWidth: CGFloat(stage.roads.laneWidth),
                 into: bakeContainer
             )
+            let crosswalkAsset = stage.crosswalkTileAsset ?? "tile_crosswalk_iso"
+            let crosswalkTile = SKSpriteNode(
+                texture: AssetManager.shared.tileTexture(named: crosswalkAsset, fallbackSize: CGSize(width: 430, height: 248)),
+                size: CGSize(width: 650, height: 375)
+            )
+            crosswalkTile.position = plazaCenter
+            crosswalkTile.zPosition = 24
+            bakeContainer.addChild(crosswalkTile)
+
+            for tj in tJunctions {
+                addCleanRoadTJunction(
+                    center: tj.center,
+                    mainWidth: tj.mainWidth,
+                    branchWidth: tj.branchWidth,
+                    into: bakeContainer
+                )
+            }
         }
 
-        // 4. Photorealistic 45° Concept Crosswalk Intersection Tile (`tile_crosswalk_iso`) + T-junction caps
-        addCleanCrossroadsIntersection(
-            center: plazaCenter,
-            laneWidth: CGFloat(stage.roads.laneWidth),
-            into: bakeContainer
-        )
-        let crosswalkTile = SKSpriteNode(
-            texture: AssetManager.shared.tileTexture(named: "tile_crosswalk_iso", fallbackSize: CGSize(width: 430, height: 248)),
-            size: CGSize(width: 650, height: 375)
-        )
-        crosswalkTile.position = plazaCenter
-        crosswalkTile.zPosition = 24
-        bakeContainer.addChild(crosswalkTile)
-
-        for tj in tJunctions {
-            addCleanRoadTJunction(
-                center: tj.center,
-                mainWidth: tj.mainWidth,
-                branchWidth: tj.branchWidth,
-                into: bakeContainer
+        // 5. Optional 45°-Isometric (+30° axis) Water Canal base + Flush 60°-Projected Concrete Bridges
+        if let canal = stage.canal {
+            buildAngledCanalAndBridges(
+                canal: canal,
+                worldWidth: worldW,
+                worldHeight: worldH,
+                staticBakeLayer: bakeContainer,
+                liveWaterLayer: groundLayer,
+                physicsLayer: physicsLayer
             )
         }
-
-        // 5. Strictly 45°-Isometric (+30° axis) Water Canal base + Flush 60°-Projected Concrete Bridges
-        buildAngledCanalAndBridges(
-            stage: stage,
-            staticBakeLayer: bakeContainer,
-            liveWaterLayer: groundLayer,
-            physicsLayer: physicsLayer
-        )
 
         // 6. Scorched static blast craters baked directly into the terrain texture
         let craterTex = AssetManager.shared.tileTexture(named: "prop_crater", fallbackSize: CGSize(width: 128, height: 128))
@@ -232,6 +365,77 @@ enum IsometricEnvironmentBuilder {
             }
         }
         return staticDecorNodes
+    }
+
+    private static func addFrostedConcreteRoadSegment(from a: CGPoint, to b: CGPoint, width: CGFloat, into layer: SKNode) {
+        let dx = b.x - a.x
+        let dy = b.y - a.y
+        let length = hypot(dx, dy)
+        let angle = atan2(dy, dx)
+        let mid = CGPoint(x: (a.x + b.x) * 0.5, y: (a.y + b.y) * 0.5)
+
+        let container = SKNode()
+        container.position = mid
+        container.zRotation = angle
+        container.zPosition = 14
+
+        // Frosted snow-bank concrete curb shoulders
+        let curb = SKShapeNode(rectOf: CGSize(width: length, height: width + 18))
+        curb.fillColor = UIColor(red: 0.78, green: 0.83, blue: 0.88, alpha: 0.88)
+        curb.strokeColor = UIColor(red: 0.34, green: 0.38, blue: 0.42, alpha: 0.78)
+        curb.lineWidth = 2.0
+        curb.zPosition = 0.1
+        container.addChild(curb)
+
+        // Tiled frosted cracked-concrete haul slabs
+        let segStep: CGFloat = 256.0
+        var tx = -length * 0.5
+        while tx < length * 0.5 {
+            let chunkW = min(segStep + 2.0, length * 0.5 - tx)
+            let patch = SKSpriteNode(texture: frostedConcreteTexture, size: CGSize(width: chunkW, height: width))
+            patch.position = CGPoint(x: tx + chunkW * 0.5, y: 0)
+            patch.zPosition = 0.2
+            container.addChild(patch)
+            tx += segStep
+        }
+
+        // Industrial yellow/black hazard shoulder stripes
+        for side: CGFloat in [-1, 1] {
+            let edge = SKShapeNode(rectOf: CGSize(width: length, height: 3.0))
+            edge.position = CGPoint(x: 0, y: side * (width * 0.44))
+            edge.fillColor = UIColor(red: 0.82, green: 0.68, blue: 0.22, alpha: 0.42)
+            edge.strokeColor = .clear
+            edge.zPosition = 0.35
+            container.addChild(edge)
+        }
+
+        layer.addChild(container)
+    }
+
+    private static func addFreightRailwaySegment(from a: CGPoint, to b: CGPoint, width: CGFloat, into layer: SKNode) {
+        let dx = b.x - a.x
+        let dy = b.y - a.y
+        let length = hypot(dx, dy)
+        let angle = atan2(dy, dx)
+        let mid = CGPoint(x: (a.x + b.x) * 0.5, y: (a.y + b.y) * 0.5)
+
+        let container = SKNode()
+        container.position = mid
+        container.zRotation = angle
+        container.zPosition = 22
+
+        let segStep: CGFloat = 256.0
+        var tx = -length * 0.5
+        while tx < length * 0.5 {
+            let chunkW = min(segStep + 2.0, length * 0.5 - tx)
+            let patch = SKSpriteNode(texture: freightRailTrackTexture, size: CGSize(width: chunkW, height: width))
+            patch.position = CGPoint(x: tx + chunkW * 0.5, y: 0)
+            patch.zPosition = 0.1
+            container.addChild(patch)
+            tx += segStep
+        }
+
+        layer.addChild(container)
     }
 
     /// Renders `container` into a single GPU-friendly `SKTexture` capped at 3840px wide so both
@@ -428,12 +632,13 @@ enum IsometricEnvironmentBuilder {
     /// Builds the static +30° canal embankments & flush 60°-projected concrete bridges into `staticBakeLayer`,
     /// spawns only lightweight batched water glints into `liveWaterLayer`, and adds collision bodies into `physicsLayer`.
     private static func buildAngledCanalAndBridges(
-        stage: StageMapData,
+        canal: CanalConfig,
+        worldWidth: CGFloat,
+        worldHeight: CGFloat,
         staticBakeLayer: SKNode,
         liveWaterLayer: SKNode,
         physicsLayer: SKNode
     ) {
-        let canal = stage.canal
         let origin = CGPoint(x: canal.originX, y: canal.originY)
         let angleRad = CGFloat(canal.angleDeg) * .pi / 180.0
         let length = CGFloat(canal.length)
@@ -506,7 +711,7 @@ enum IsometricEnvironmentBuilder {
             let perp = glintRowYs[idx % glintRowYs.count]
             let wx = origin.x + off * cosA - perp * sinA
             let wy = origin.y + off * sinA + perp * cosA
-            if wx < -120 || wx > CGFloat(stage.worldWidth) + 120 || wy < -120 || wy > CGFloat(stage.worldHeight) + 120 {
+            if wx < -120 || wx > worldWidth + 120 || wy < -120 || wy > worldHeight + 120 {
                 continue
             }
             let glint = SKSpriteNode(texture: waterGlintTexture, size: CGSize(width: 72 + CGFloat(idx % 3) * 16, height: 5.0))
@@ -718,12 +923,13 @@ enum IsometricEnvironmentBuilder {
     }
 }
 
-// MARK: - Destructible 2.5D Isometric Structures (1.6x Enlarged Red Brick Ruins & Sandbags)
+// MARK: - Destructible 2.5D Isometric Structures (Brick Ruins, Sandbags & Snow Containers)
 
 final class DestructibleStructureNode: SKSpriteNode {
     enum Kind {
         case brickRuin
         case sandbag
+        case snowContainer
     }
 
     let kind: Kind
@@ -737,22 +943,44 @@ final class DestructibleStructureNode: SKSpriteNode {
         self.hitPoints = initialHP
         self.maxHitPoints = initialHP
 
-        let texName = (kind == .brickRuin) ? "prop_brick_ruin_full" : "prop_sandbag"
-        let size = (kind == .brickRuin) ? CGSize(width: 210, height: 210) : CGSize(width: 142, height: 142)
+        let texName: String
+        let size: CGSize
+        let hitRadius: CGFloat
+        let category: UInt32
+        let nodeName: String
+        switch kind {
+        case .brickRuin:
+            texName = "prop_brick_ruin_full"
+            size = CGSize(width: 210, height: 210)
+            hitRadius = 58
+            category = PhysicsCategory.brick
+            nodeName = "brick_ruin"
+        case .sandbag:
+            texName = "prop_sandbag"
+            size = CGSize(width: 142, height: 142)
+            hitRadius = 38
+            category = PhysicsCategory.sandbag
+            nodeName = "sandbag"
+        case .snowContainer:
+            texName = "prop_snow_container"
+            size = CGSize(width: 196, height: 196)
+            hitRadius = 56
+            category = PhysicsCategory.brick
+            nodeName = "snow_container"
+        }
+
         let texture = AssetManager.shared.tileTexture(named: texName, fallbackSize: size)
         super.init(texture: texture, color: .clear, size: size)
 
         self.position = position
         self.zPosition = IsoAngleMath.dynamicZ(forY: position.y)
-        self.name = (kind == .brickRuin) ? "brick_ruin" : "sandbag"
+        self.name = nodeName
 
-        // Smooth circular ground-footprint collider so tanks glide cleanly around architectural ruins & sandbags
-        let hitRadius: CGFloat = (kind == .brickRuin) ? 58 : 38
-        let body = SKPhysicsBody(circleOfRadius: hitRadius, center: CGPoint(x: 0, y: -24))
+        let body = SKPhysicsBody(circleOfRadius: hitRadius, center: CGPoint(x: 0, y: -22))
         body.isDynamic = false
         body.friction = 0
         body.restitution = 0
-        body.categoryBitMask = (kind == .brickRuin) ? PhysicsCategory.brick : PhysicsCategory.sandbag
+        body.categoryBitMask = category
         body.collisionBitMask = PhysicsCategory.player | PhysicsCategory.enemy | PhysicsCategory.boss
         body.contactTestBitMask = PhysicsCategory.playerBullet | PhysicsCategory.enemyBullet
         self.physicsBody = body
@@ -776,12 +1004,17 @@ final class DestructibleStructureNode: SKSpriteNode {
             } else if hitPoints == 1 {
                 texture = AssetManager.shared.tileTexture(named: "prop_brick_ruin_critical", fallbackSize: CGSize(width: 210, height: 210))
             }
+        } else if kind == .snowContainer {
+            // Subtle scorch darkening as container takes hits
+            let frac = CGFloat(hitPoints) / CGFloat(max(1, maxHitPoints))
+            color = UIColor(red: 0.15, green: 0.12, blue: 0.10, alpha: 1.0)
+            colorBlendFactor = (1.0 - frac) * 0.25
         } else {
             alpha = max(0.74, CGFloat(hitPoints) / CGFloat(maxHitPoints))
         }
         run(SKAction.sequence([
             SKAction.colorize(with: .white, colorBlendFactor: 0.45, duration: 0.04),
-            SKAction.colorize(withColorBlendFactor: 0.0, duration: 0.08)
+            SKAction.colorize(withColorBlendFactor: (kind == .snowContainer) ? 0.16 : 0.0, duration: 0.08)
         ]))
         return false
     }
@@ -789,14 +1022,98 @@ final class DestructibleStructureNode: SKSpriteNode {
     private func collapseToRubble() {
         isDestroyed = true
         physicsBody = nil
-        if kind == .brickRuin {
+        switch kind {
+        case .brickRuin:
             texture = AssetManager.shared.tileTexture(named: "prop_rubble", fallbackSize: CGSize(width: 164, height: 164))
             size = CGSize(width: 164, height: 164)
             zPosition = 50
             alpha = 0.94
-        } else {
+        case .snowContainer:
+            texture = AssetManager.shared.stage2Texture(named: "prop_snow_container_destroyed", fallbackSize: CGSize(width: 176, height: 176))
+            size = CGSize(width: 176, height: 176)
+            colorBlendFactor = 0.0
+            zPosition = 50
+            alpha = 0.96
+        case .sandbag:
             removeFromParent()
         }
+    }
+}
+
+// MARK: - Interactive Industrial Fuel Pipeline & Storage Tank (6s Cooldown Flame Splash)
+
+final class FuelPipelineNode: SKSpriteNode {
+    private var lastFlareTimestamp: TimeInterval = -99.0
+    private let flareCooldown: TimeInterval = 6.0
+
+    init(position: CGPoint) {
+        let size = CGSize(width: 204, height: 204)
+        let texture = AssetManager.shared.stage2Texture(named: "prop_fuel_pipeline", fallbackSize: size)
+        super.init(texture: texture, color: .clear, size: size)
+
+        self.position = position
+        self.zPosition = IsoAngleMath.dynamicZ(forY: position.y)
+        self.name = "fuel_pipeline"
+
+        let body = SKPhysicsBody(circleOfRadius: 56, center: CGPoint(x: 0, y: -18))
+        body.isDynamic = false
+        body.friction = 0
+        body.restitution = 0
+        body.categoryBitMask = PhysicsCategory.fuelPipeline
+        body.collisionBitMask = PhysicsCategory.player | PhysicsCategory.enemy | PhysicsCategory.boss
+        body.contactTestBitMask = PhysicsCategory.playerBullet | PhysicsCategory.enemyBullet
+        self.physicsBody = body
+    }
+
+    required init?(coder aDecoder: NSCoder) {
+        fatalError("init(coder:) has not been implemented")
+    }
+
+    /// Triggers a localized refinery fuel flare-up if the 6-second recharge cooldown has elapsed.
+    func tryTriggerFuelFlare() -> Bool {
+        let now = CACurrentMediaTime()
+        guard now - lastFlareTimestamp >= flareCooldown else {
+            run(SKAction.sequence([
+                SKAction.colorize(with: .orange, colorBlendFactor: 0.30, duration: 0.04),
+                SKAction.colorize(withColorBlendFactor: 0.0, duration: 0.08)
+            ]), withKey: "pipePing")
+            return false
+        }
+        lastFlareTimestamp = now
+        removeAction(forKey: "pipeFlareCooldown")
+        run(SKAction.sequence([
+            SKAction.colorize(with: UIColor(red: 1.0, green: 0.36, blue: 0.04, alpha: 1.0), colorBlendFactor: 0.65, duration: 0.08),
+            SKAction.colorize(with: UIColor(red: 0.62, green: 0.18, blue: 0.04, alpha: 1.0), colorBlendFactor: 0.28, duration: 1.2),
+            SKAction.colorize(withColorBlendFactor: 0.0, duration: 4.7)
+        ]), withKey: "pipeFlareCooldown")
+        return true
+    }
+}
+
+// MARK: - Indestructible Concrete Dragon's Teeth Anti-Tank Barrier (Stage 1-2)
+
+final class DragonTeethNode: SKSpriteNode {
+    init(position: CGPoint) {
+        let size = CGSize(width: 152, height: 152)
+        let texture = AssetManager.shared.stage2Texture(named: "prop_dragon_teeth", fallbackSize: size)
+        super.init(texture: texture, color: .clear, size: size)
+
+        self.position = position
+        self.zPosition = IsoAngleMath.dynamicZ(forY: position.y)
+        self.name = "dragon_teeth"
+
+        let body = SKPhysicsBody(circleOfRadius: 44, center: CGPoint(x: 0, y: -14))
+        body.isDynamic = false
+        body.friction = 0
+        body.restitution = 0
+        body.categoryBitMask = PhysicsCategory.steel
+        body.collisionBitMask = PhysicsCategory.player | PhysicsCategory.enemy | PhysicsCategory.boss
+        body.contactTestBitMask = PhysicsCategory.playerBullet | PhysicsCategory.enemyBullet
+        self.physicsBody = body
+    }
+
+    required init?(coder aDecoder: NSCoder) {
+        fatalError("init(coder:) has not been implemented")
     }
 }
 
@@ -853,7 +1170,7 @@ final class IsoBushNode: SKSpriteNode {
     }
 }
 
-// MARK: - Hardened Allied Command HQ Fortress Bunker (250 HP, Rotating Radar, Invincibility Lock)
+// MARK: - Hardened Allied Command HQ Fortress Bunker (Urban & Snow Variants)
 
 final class CommandHQNode: SKSpriteNode {
     private(set) var health: Int
@@ -861,27 +1178,38 @@ final class CommandHQNode: SKSpriteNode {
     private(set) var isDestroyed: Bool = false
     var isInvincible: Bool = false
 
+    private let destroyedAssetName: String
     private let radarSpinner = SKNode()
     private let barWidth: CGFloat = 94
     private var healthBarBG: SKShapeNode?
     private var healthBarFill: SKShapeNode?
 
-    init(position: CGPoint, maxHealth: Int = 250) {
+    init(
+        position: CGPoint,
+        maxHealth: Int = 250,
+        assetName: String = "prop_hq_bunker",
+        destroyedAssetName: String = "prop_hq_destroyed"
+    ) {
         self.health = maxHealth
         self.maxHealth = max(1, maxHealth)
-        let size = CGSize(width: 216, height: 216)
-        let texture = AssetManager.shared.tileTexture(named: "prop_hq_bunker", fallbackSize: size)
+        self.destroyedAssetName = destroyedAssetName
+
+        let isSnowHQ = assetName == "prop_snow_hq"
+        let size = isSnowHQ ? CGSize(width: 224, height: 224) : CGSize(width: 216, height: 216)
+        let texture = AssetManager.shared.tileTexture(named: assetName, fallbackSize: size)
         super.init(texture: texture, color: .clear, size: size)
 
         self.position = position
         self.zPosition = IsoAngleMath.dynamicZ(forY: position.y)
         self.name = "hq_bunker"
 
-        // Subtle rooftop radar signal pulse aligned directly onto the concept bunker's radar dish
-        radarSpinner.position = CGPoint(x: 34, y: 24)
+        // Subtle rooftop radar signal pulse aligned directly onto the bunker's satellite dish
+        radarSpinner.position = isSnowHQ ? CGPoint(x: -16, y: 40) : CGPoint(x: 34, y: 24)
         radarSpinner.zPosition = 6
         let pingRing = SKShapeNode(circleOfRadius: 7)
-        pingRing.strokeColor = UIColor(red: 0.30, green: 0.96, blue: 0.50, alpha: 0.78)
+        pingRing.strokeColor = isSnowHQ
+            ? UIColor(red: 0.30, green: 0.88, blue: 1.0, alpha: 0.82)
+            : UIColor(red: 0.30, green: 0.96, blue: 0.50, alpha: 0.78)
         pingRing.fillColor = .clear
         pingRing.lineWidth = 1.6
         pingRing.zPosition = 1
@@ -961,7 +1289,7 @@ final class CommandHQNode: SKSpriteNode {
         healthBarBG?.isHidden = true
         radarSpinner.removeAllActions()
         radarSpinner.isHidden = true
-        texture = AssetManager.shared.tileTexture(named: "prop_hq_destroyed", fallbackSize: size)
+        texture = AssetManager.shared.tileTexture(named: destroyedAssetName, fallbackSize: size)
         physicsBody?.categoryBitMask = PhysicsCategory.none
     }
 }

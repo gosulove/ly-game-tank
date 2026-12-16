@@ -97,11 +97,12 @@ struct PhysicsCategory {
     static let hq: UInt32           = 1 << 9
     static let pickup: UInt32       = 1 << 10
     static let worldBorder: UInt32  = 1 << 11
+    static let fuelPipeline: UInt32 = 1 << 12
 
-    static let tankPhysicalObstacles: UInt32 = brick | steel | sandbag | water | hq | worldBorder
+    static let tankPhysicalObstacles: UInt32 = brick | steel | sandbag | water | hq | worldBorder | fuelPipeline
 }
 
-// MARK: - Free-Coordinate Stage JSON Schema (STAGE 1-1: OPERATION CROSSING)
+// MARK: - Free-Coordinate Stage JSON Schema (STAGE 1-1 & STAGE 1-2)
 
 struct WorldPoint: Codable, Equatable {
     let x: Double
@@ -153,7 +154,7 @@ struct CraterPlacement: Codable {
 }
 
 struct StructurePlacement: Codable {
-    let type: String // "brick_ruin", "sandbag", "hedgehog", "bush"
+    let type: String // "brick_ruin", "sandbag", "hedgehog", "bush", "snow_container", "fuel_pipeline", "dragon_teeth"
     let x: Double
     let y: Double
     let hp: Int
@@ -185,6 +186,11 @@ struct EnemyUnitConfig: Codable {
 struct EnemySetConfig: Codable {
     let scout: EnemyUnitConfig
     let medium: EnemyUnitConfig
+    let snowBuggy: EnemyUnitConfig?
+    let flameTank: EnemyUnitConfig?
+    let jammerTruck: EnemyUnitConfig?
+    let rocketCarrier: EnemyUnitConfig?
+    let flakHalftrack: EnemyUnitConfig?
 }
 
 struct WaveStageConfig: Codable {
@@ -217,29 +223,49 @@ struct StageMapData: Codable {
     let stageId: String
     let stageName: String
     let subtitle: String
+    let theme: String?
     let bossTriggerSeconds: Double
     let worldWidth: Double
     let worldHeight: Double
     let hqMaxHealth: Int?
+    let hqAsset: String?
+    let hqDestroyedAsset: String?
+    let groundTileAsset: String?
+    let crosswalkTileAsset: String?
     let playerSpawn: WorldPoint
     let hqPosition: WorldPoint
     let bossSpawn: WorldPoint
     let enemySpawns: [WorldPoint]
     let roads: RoadNetworkConfig
-    let canal: CanalConfig
+    let railways: [RoadSegmentConfig]?
+    let railCrossings: [WorldPoint]?
+    let canal: CanalConfig?
     let craters: [CraterPlacement]
     let barrels: [WorldPoint]?
     let structures: [StructurePlacement]
     let playerConfig: PlayerStageConfig
     let waveConfig: WaveStageConfig
     let bossConfig: BossStageConfig
+
+    var isFrostRefinery: Bool {
+        theme == "frost_refinery" || stageId == "1-2"
+    }
+
+    var hasPolarRoster: Bool {
+        waveConfig.enemies.snowBuggy != nil
+    }
 }
 
 // MARK: - Gameplay Enums
 
-enum EnemyArchetype {
+enum EnemyArchetype: String, CaseIterable {
     case scout
     case medium
+    case snowBuggy
+    case flameTank
+    case jammerTruck
+    case rocketCarrier
+    case flakHalftrack
 }
 
 enum PickupType {
@@ -296,8 +322,13 @@ final class RadarHUDState: ObservableObject {
 
 @MainActor
 final class GameHUDState: ObservableObject {
+    @Published var stageId: String = "1-1"
     @Published var stageName: String = "STAGE 1-1"
     @Published var stageSubtitle: String = "OPERATION CROSSING"
+    @Published var selectedStageFile: String = "stage_1_1"
+    @Published var isShowingBriefing: Bool = true
+    @Published var isFrostStage: Bool = false
+
     @Published var score: Int = 0
     @Published var armor: Int = 100
     @Published var maxArmor: Int = 100
@@ -347,8 +378,11 @@ final class GameHUDState: ObservableObject {
     }
 
     func reset(from stage: StageMapData) {
+        stageId = stage.stageId
         stageName = stage.stageName
         stageSubtitle = stage.subtitle
+        selectedStageFile = (stage.stageId == "1-2") ? "stage_1_2" : "stage_1_1"
+        isFrostStage = stage.isFrostRefinery
         score = 0
         armor = stage.playerConfig.initialArmor
         maxArmor = stage.playerConfig.initialArmor

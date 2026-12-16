@@ -45,7 +45,7 @@ private struct GameStageShellView: View {
                 Spacer()
 
                 if hudState.isBossWarningActive {
-                    BossWarningBannerView(bossName: hudState.bossName)
+                    BossWarningBannerView(bossName: hudState.bossName, isFrostStage: hudState.isFrostStage)
                         .transition(.opacity.combined(with: .scale(scale: 0.96)))
                 }
 
@@ -71,17 +71,25 @@ private struct GameStageShellView: View {
             }
             .animation(.easeInOut(duration: 0.2), value: hudState.isBossWarningActive)
 
-            // 3. Victory / Defeat / Pause Overlays
+            // 3. Tactical Launch Overlay (Start Mission + Compact Riveted Stage 1-1 / 1-2 Selector)
+            MissionBriefingOverlayView(
+                hudState: hudState,
+                onStartMission: { controller.startMission() },
+                onSelectStage: { file in controller.selectStage(named: file, autoStart: false) }
+            )
+
+            // 4. Victory (with NEXT STAGE -> 1-2) / Defeat / Pause Overlays
             MissionOverlayView(
                 hudState: hudState,
                 onResume: { controller.togglePause() },
-                onRestart: { controller.restartMission() }
+                onRestart: { controller.restartMission() },
+                onSelectStage: { file in controller.selectStage(named: file, autoStart: true) }
             )
         }
         .statusBarHidden(true)
         .persistentSystemOverlays(.hidden)
         .onReceive(NotificationCenter.default.publisher(for: UIApplication.willResignActiveNotification)) { _ in
-            if hudState.outcome == .playing {
+            if hudState.outcome == .playing && !hudState.isShowingBriefing {
                 controller.setPaused(true)
             }
         }
@@ -102,9 +110,18 @@ final class GameSessionController: ObservableObject {
         let stage = MapLoader.shared.loadStage(named: "stage_1_1")
         let hud = GameHUDState()
         hud.reset(from: stage)
+        hud.isShowingBriefing = true
         self.hudState = hud
-        self.scene = BattleScene(stage: stage, hudState: hud)
+        self.scene = BattleScene(stage: stage, stageFileName: "stage_1_1", hudState: hud)
         HapticManager.shared.prepare()
+    }
+
+    func startMission() {
+        scene.beginMissionFromBriefing()
+    }
+
+    func selectStage(named fileName: String, autoStart: Bool) {
+        scene.loadStage(named: fileName, autoStart: autoStart)
     }
 
     func setJoystickVector(_ vector: CGVector) {
@@ -120,6 +137,7 @@ final class GameSessionController: ObservableObject {
     }
 
     func togglePause() {
+        guard !hudState.isShowingBriefing else { return }
         if hudState.outcome == .paused {
             setPaused(false)
         } else if hudState.outcome == .playing {

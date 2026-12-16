@@ -1,0 +1,364 @@
+{
+  "stageId": "1-2",
+  "stageName": "STAGE 1-2",
+  "subtitle": "FROSTBOUND REFINERY",
+  "theme": "frost_refinery",
+  "bossTriggerSeconds": 50.0,
+  "worldWidth": 2200,
+  "worldHeight": 1760,
+  "hqMaxHealth": 280,
+  "hqAsset": "prop_snow_hq",
+  "hqDestroyedAsset": "prop_snow_hq_destroyed",
+  "groundTileAsset": "tile_snow_ground",
+  "crosswalkTileAsset": "tile_snow_rail_cross",
+  "playerSpawn": {
+    "x": 1100,
+    "y": 485
+  },
+  "hqPosition": {
+    "x": 1100,
+    "y": 265
+  },
+  "bossSpawn": {
+    "x": 1100,
+    "y": 1540
+  },
+  "enemySpawns": [
+    {
+      "x": 455,
+      "y": 1445
+    },
+    {
+      "x": 850,
+      "y": 1555
+    },
+    {
+      "x": 1350,
+      "y": 1555
+    },
+    {
+      "x": 1745,
+      "y": 1445
+    }
+  ],
+  "roads": {
+    "intersectionCenter": {
+      "x": 1100,
+      "y": 920
+    },
+    "laneWidth": 168,
+    "segments": [
+      {
+        "startX": -220.0,
+        "startY": 157.9,
+        "endX": 2420.0,
+        "endY": 1682.1,
+        "width": 168
+      },
+      {
+        "startX": -220.0,
+        "startY": 1682.1,
+        "endX": 2420.0,
+        "endY": 157.9,
+        "width": 168
+      }
+    ],
+    "crosswalks": []
+  },
+  "railways": [
+    {
+      "startX": -220.0,
+      "startY": 497.9,
+      "endX": 2420.0,
+      "endY": 2022.1,
+      "width": 118
+    },
+    {
+      "startX": -220.0,
+      "startY": 2022.1,
+      "endX": 2420.0,
+      "endY": 497.9,
+      "width": 118
+    }
+  ],
+  "railCrossings": [
+    {
+      "x": 1100,
+      "y": 920
+    },
+    {
+      "x": 806,
+      "y": 1090
+    },
+    {
+      "x": 1394,
+      "y": 1090
+    },
+    {
+      "x": 1100,
+      "y": 1260
+    }
+  ],
+  "craters": [
+    {
+      "x": 760,
+      "y": 420,
+      "scale": 1.0
+    },
+    {
+      "x": 1440,
+      "y": 420,
+      "scale": 1.0
+    },
+    {
+      "x": 520,
+      "y": 920,
+      "scale": 0.95
+    },
+    {
+      "x": 1680,
+      "y": 920,
+      "scale": 0.95
+    },
+    {
+      "x": 1100,
+      "y": 1510,
+      "scale": 1.05
+    }
+  ],
+  "barrels": [],
+  "structures": [
+    {
+      "type": "fuel_pipeline",
+      "x": 280,
+      "y": 920,
+      "hp": 999
+    },
+    {
+      "type": "fuel_pipeline",
+      "x": 380,
+      "y": 1130,
+      "hp": 999
+    },
+    {
+      "type": "fuel_pipeline",
+      "x": 635,
+      "y": 875,
+      "hp": 999
+    },
+    {
+      "type": "fuel_pipeline",
+      "x": 1920,
+      "y": 920,
+      "hp": 999
+    },
+    {
+      "type": "fuel_pipeline",
+      "x": 1820,
+      "y": 1130,
+      "hp": 999
+    },
+    {
+      "type": "fuel_pipeline",
+      "x": 1565,
+      "y": 875,
+      "hp": 999
+    },
+    {
+      "type": "dragon_teeth",
+      "x": 915,
+      "y": 350,
+      "hp": 999
+    },
+    {
+      "type": "dragon_teeth",
+      "x": 1285,
+      "y": 350,
+      "hp": 999
+    },
+    {
+      "type": "dragon_teeth",
+      "x": 950,
+      "y": 650,
+      "hp": 999
+    },
+    {
+      "type": "dragon_teeth",
+      "x": 1250,
+      "y": 650,
+      "hp": 999
+    },
+    {
+      "type": "dragon_teeth",
+      "x": 620,
+      "y": 1350,
+      "hp": 999
+    },
+    {
+      "type": "dragon_teeth",
+      "x": 1580,
+      "y": 1350,
+      "hp": 999
+    },
+    {
+      "type": "snow_container",
+      "x": 765,
+      "y": 545,
+      "hp": 3
+    },
+    {
+      "type": "snow_container",
+      "x": 1435,
+      "y": 545,
+      "hp": 3
+    },
+    {
+      "type": "snow_container",
+      "x": 1100,
+      "y": 695,
+      "hp": 3
+    },
+    {
+      "type": "snow_container",
+      "x": 510,
+      "y": 420,
+      "hp": 3
+    },
+    {
+      "type": "snow_container",
+      "x": 1690,
+      "y": 420,
+      "hp": 3
+    },
+    {
+      "type": "snow_container",
+      "x": 360,
+      "y": 680,
+      "hp": 3
+    },
+    {
+      "type": "snow_container",
+      "x": 1840,
+      "y": 680,
+      "hp": 3
+    },
+    {
+      "type": "snow_container",
+      "x": 1100,
+      "y": 1445,
+      "hp": 3
+    },
+    {
+      "type": "snow_container",
+      "x": 865,
+      "y": 210,
+      "hp": 3
+    },
+    {
+      "type": "snow_container",
+      "x": 1335,
+      "y": 210,
+      "hp": 3
+    }
+  ],
+  "playerConfig": {
+    "vehicleAsset": "player_desert_tank",
+    "vehicleName": "DESERT LIGHT ASSAULT",
+    "initialArmor": 110,
+    "maxArmorCap": 260,
+    "initialBombs": 2,
+    "maxBombs": 5,
+    "moveSpeed": 280,
+    "fireCooldown": 0.18,
+    "bulletSpeed": 790,
+    "bulletDamage": 24
+  },
+  "waveConfig": {
+    "spawnIntervalSeconds": 2.55,
+    "minSpawnIntervalSeconds": 1.65,
+    "maxConcurrentEnemies": 7,
+    "scoutRatio": 0.4,
+    "hpKitDropChance": 0.28,
+    "bombCrateDropChance": 0.16,
+    "weaponPowerDropChance": 0.46,
+    "hpKitHealAmount": 25,
+    "hpKitMaxBonus": 25,
+    "enemies": {
+      "scout": {
+        "asset": "enemy_snow_buggy",
+        "maxHealth": 110,
+        "moveSpeed": 225,
+        "fireCooldown": 1.45,
+        "bulletSpeed": 560,
+        "bulletDamage": 10,
+        "scoreValue": 180
+      },
+      "medium": {
+        "asset": "enemy_flame_tank",
+        "maxHealth": 285,
+        "moveSpeed": 128,
+        "fireCooldown": 2.15,
+        "bulletSpeed": 370,
+        "bulletDamage": 14,
+        "scoreValue": 340
+      },
+      "snowBuggy": {
+        "asset": "enemy_snow_buggy",
+        "maxHealth": 110,
+        "moveSpeed": 225,
+        "fireCooldown": 1.45,
+        "bulletSpeed": 560,
+        "bulletDamage": 10,
+        "scoreValue": 180
+      },
+      "flameTank": {
+        "asset": "enemy_flame_tank",
+        "maxHealth": 285,
+        "moveSpeed": 128,
+        "fireCooldown": 2.15,
+        "bulletSpeed": 370,
+        "bulletDamage": 14,
+        "scoreValue": 340
+      },
+      "jammerTruck": {
+        "asset": "enemy_jammer_truck",
+        "maxHealth": 195,
+        "moveSpeed": 142,
+        "fireCooldown": 2.5,
+        "bulletSpeed": 480,
+        "bulletDamage": 12,
+        "scoreValue": 380
+      },
+      "rocketCarrier": {
+        "asset": "enemy_rocket_carrier",
+        "maxHealth": 235,
+        "moveSpeed": 104,
+        "fireCooldown": 3.4,
+        "bulletSpeed": 440,
+        "bulletDamage": 24,
+        "scoreValue": 360
+      },
+      "flakHalftrack": {
+        "asset": "enemy_flak_halftrack",
+        "maxHealth": 215,
+        "moveSpeed": 148,
+        "fireCooldown": 1.85,
+        "bulletSpeed": 540,
+        "bulletDamage": 11,
+        "scoreValue": 320
+      }
+    }
+  },
+  "bossConfig": {
+    "name": "FROST COLOSSUS",
+    "asset": "boss_frost_colossus",
+    "maxHealth": 3800,
+    "moveSpeed": 98,
+    "spreadCooldown": 2.35,
+    "heavyChargeDuration": 1.2,
+    "heavyCooldown": 5.0,
+    "spreadBulletDamage": 18,
+    "heavyBulletDamage": 42,
+    "scoreValue": 3500
+  }
+}
